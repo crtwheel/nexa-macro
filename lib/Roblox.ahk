@@ -3,6 +3,8 @@
 * @author SP
 ***********************************************************/
 
+#Include "%A_LineFile%\..\nm_OCRCore.ahk"
+
 ; Updates global variables windowX, windowY, windowWidth, windowHeight
 ; Optionally takes a known window handle to skip GetRobloxHWND call
 ; Returns: 1 = successful; 0 = TargetError
@@ -71,8 +73,8 @@ GetYOffset(hwnd?, &fail?)
 			{
 				if (A_Index = 20)
 				{
-					Gdip_DisposeImage(pBMScreen), fail := 1
-					return 0 ; default offset, change this if needed
+					Gdip_DisposeImage(pBMScreen)
+					break
 				}
 				else
 				{
@@ -82,6 +84,14 @@ GetYOffset(hwnd?, &fail?)
 				}				
 			}
 		}
+		; Nexa addition: OCR fallback when the top bar bitmap does not match (new Roblox font or layout)
+		if ((ocrOffset := nm_GetYOffsetByOCR()) >= 0)
+		{
+			hRoblox := hwnd, fail := 0
+			return offset := ocrOffset
+		}
+		fail := 1
+		return 0 ; default offset, change this if needed
 	}
 	else
 		return 0
@@ -96,4 +106,36 @@ ActivateRoblox()
 		return 0
 	else
 		return 1
+}
+
+; Nexa addition: returns 1 only when a real touch screen is present.
+; Windows also sets SM_DIGITIZER (GetSystemMetrics 94) for precision touchpads, which caused false "touchscreen enabled" warnings (Natro issues #1689, #1677).
+; GetPointerDevices reports the type of each pointer device: 2 = touch screen, 3 = pen, 4 = mouse, 5 = touchpad.
+nm_HasTouchScreen()
+{
+	static result := ""
+	if (result !== "")
+		return result
+	try
+	{
+		count := 0
+		if !DllCall("GetPointerDevices", "uint*", &count, "ptr", 0) || (count = 0)
+			return result := 0
+		size := (A_PtrSize = 8) ? 1080 : 1064 ; sizeof(POINTER_DEVICE_INFO): productString is 520 WCHARs
+		typeOffset := (A_PtrSize = 8) ? 16 : 8
+		buf := Buffer(count * size, 0)
+		if !DllCall("GetPointerDevices", "uint*", &count, "ptr", buf.Ptr)
+			return result := 0
+		Loop count
+		{
+			if (NumGet(buf, (A_Index - 1) * size + typeOffset, "int") = 2)
+				return result := 1
+		}
+		return result := 0
+	}
+	catch
+	{
+		; older Windows without GetPointerDevices: fall back to the old digitizer check
+		return result := ((DllCall("GetSystemMetrics", "int", 94) & 0x40) && DllCall("GetSystemMetrics", "int", 95) >= 2) ? 1 : 0
+	}
 }

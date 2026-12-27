@@ -1,14 +1,16 @@
 ﻿/*
-Natro Macro (https://github.com/NatroTeam/NatroMacro)
-Copyright © Natro Team (https://github.com/NatroTeam)
+Nexa Macro - a modified fork of Natro Macro (https://github.com/NatroTeam/NatroMacro)
+Original work Copyright © Natro Team (https://github.com/NatroTeam)
+Modifications Copyright © Nexa Macro contributors
 
-This file is part of Natro Macro. Our source code will always be open and available.
+This file is part of Nexa Macro. Our source code will always be open and available.
 
-Natro Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Nexa Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
 
-Natro Macro is distributed in the hope that it will be useful. This does not give you the right to steal sections from our code, distribute it under your own name, then slander the macro.
+Nexa Macro is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-You should have received a copy of the license along with Natro Macro. If not, please redownload from an official source.
+You should have received a copy of the GNU General Public License along with Nexa Macro (see LICENSE.md). If not, see <https://www.gnu.org/licenses/>.
 */
 
 #SingleInstance Force
@@ -73,7 +75,7 @@ for k,v in Map("Windows.Globalization.Language","{9B0252AC-0C27-44F8-B792-9793FB
 }
 if (ocr_enabled = 1)
 {
-	list := ocr("ShowAvailableLanguages")
+	list := ocrText("ShowAvailableLanguages")
 	for lang in ["ko","en-"] ; priority list
 	{
 		Loop Parse list, "`n", "`r"
@@ -165,7 +167,7 @@ message := "Hourly Reports will start sending in **" DurationFromSeconds(60*(59-
 	. (ocr_enabled ? "OCR Status: **Enabled (" ocr_language ")**\nCurrent Honey: **" (start_honey ? FormatNumber(start_honey) : "N/A") "**"
 		: "OCR Status: **Disabled**\n**Honey Graphs will be empty.**")
 
-message .= (IsSet(natro_version) ? "\n\nMacro: **Natro v" natro_version "**\n"
+message .= (IsSet(natro_version) ? "\n\nMacro: **Nexa v" natro_version "**\n"
 	. "Gather Fields: **" FieldName1 ", " FieldName2 ", " FieldName3 "**\n"
 	. "Consumables: **" ((StrLen(consumables) = 0) ? "None" : consumables) "**\n"
 	. "Planters: **" ((PlanterMode = 2) ? ("ON (" MaxAllowedPlanters " Planters)") : (PlanterMode = 1) ? ("ON (MANUAL)") : "OFF") "**\n"
@@ -706,7 +708,7 @@ DetectHoney()
 			Gdip_DisposeImage(pBMNew)
 			pIRandomAccessStream := HBitmapToRandomAccessStream(hBM)
 			DllCall("DeleteObject", "Ptr", hBM)
-			try detected[v := ((StrLen((n := RegExReplace(StrReplace(StrReplace(StrReplace(StrReplace(ocr(pIRandomAccessStream, ocr_language), "o", "0"), "i", "1"), "l", "1"), "a", "4"), "\D"))) > 0) ? n : 0)] := detected.Has(v) ? [detected[v][1]+1, detected[v][2] " " i . A_Index] : [1, i . A_Index]
+			try detected[v := ((StrLen((n := RegExReplace(StrReplace(StrReplace(StrReplace(StrReplace(ocrText(pIRandomAccessStream, ocr_language), "o", "0"), "i", "1"), "l", "1"), "a", "4"), "\D"))) > 0) ? n : 0)] := detected.Has(v) ? [detected[v][1]+1, detected[v][2] " " i . A_Index] : [1, i . A_Index]
 		}
 	}
 
@@ -1409,21 +1411,13 @@ SendHourlyReport()
 	y := stat_regions["info"][2]+300
 	Gdip_TextToGraphics(G, os_version, "s56 Center Bold cff04b4e4 x" stat_regions["info"][1]+stat_regions["info"][3]//2 " y" y, "Segoe UI")
 
-	; row 5: natro information
+	; row 5: nexa information
 	if IsSet(natro_version)
 	{
 		y := stat_regions["info"][2]+380
-		x := stat_regions["info"][1]+stat_regions["info"][3]//2-50
-
-		pos := Gdip_TextToGraphics(G, "Natro v" natro_version, "s56 Left Bold c00ffffff x" x " y" y, "Segoe UI")
-		x -= SubStr(pos, InStr(pos, "|", , , 2)+1, InStr(pos, "|", , , 3)-InStr(pos, "|", , , 2)-1)/2
-		pos := Gdip_TextToGraphics(G, "discord.gg/natromacro", "s56 Left Bold c00ffffff x" x " y" y, "Segoe UI")
-		x -= SubStr(pos, InStr(pos, "|", , , 2)+1, InStr(pos, "|", , , 3)-InStr(pos, "|", , , 2)-1)/2
-
-		pos := Gdip_TextToGraphics(G, "discord.gg/natromacro", "s56 Left Bold Underline cff3366cc x" x " y" y, "Segoe UI")
-		x := SubStr(pos, 1, InStr(pos, "|", , , 1)-1)+SubStr(pos, InStr(pos, "|", , , 2)+1, InStr(pos, "|", , , 3)-InStr(pos, "|", , , 2)-1)
-		Gdip_DrawImage(G, bitmaps["pBMNatroLogo"], x+10, y, 80, 80)
-		Gdip_TextToGraphics(G, "Natro v" natro_version, "s56 Left Bold cffb47bd1 x" x+100 " y" y, "Segoe UI")
+		x := stat_regions["info"][1]+stat_regions["info"][3]//2-100
+		Gdip_DrawImage(G, bitmaps["pBMNexaLogo"], x, y, 80, 80)
+		Gdip_TextToGraphics(G, "Nexa v" natro_version, "s56 Left Bold cff22d3ee x" (x+100) " y" y, "Segoe UI")
 	}
 
 	Gdip_DeleteGraphics(G)
@@ -1692,7 +1686,7 @@ CLSIDFromString(IID, &CLSID?) {
 	Return CLSID
 }
 
-ocr(file, lang := "FirstFromAvailableLanguages")
+ocrText(file, lang := "FirstFromAvailableLanguages")
 {
 	static OcrEngineStatics, OcrEngine, MaxDimension, LanguageFactory, Language, CurrentLanguage:="", BitmapDecoderStatics, GlobalizationPreferencesStatics
 	if !IsSet(OcrEngineStatics)

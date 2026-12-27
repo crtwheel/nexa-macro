@@ -1,14 +1,16 @@
 ﻿/*
-Natro Macro (https://github.com/NatroTeam/NatroMacro)
-Copyright © Natro Team (https://github.com/NatroTeam)
+Nexa Macro - a modified fork of Natro Macro (https://github.com/NatroTeam/NatroMacro)
+Original work Copyright © Natro Team (https://github.com/NatroTeam)
+Modifications Copyright © Nexa Macro contributors
 
-This file is part of Natro Macro. Our source code will always be open and available.
+This file is part of Nexa Macro. Our source code will always be open and available.
 
-Natro Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Nexa Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
 
-Natro Macro is distributed in the hope that it will be useful. This does not give you the right to steal sections from our code, distribute it under your own name, then slander the macro.
+Nexa Macro is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-You should have received a copy of the license along with Natro Macro. If not, please redownload from an official source.
+You should have received a copy of the GNU General Public License along with Nexa Macro (see LICENSE.md). If not, see <https://www.gnu.org/licenses/>.
 */
 
 #NoTrayIcon
@@ -31,7 +33,7 @@ CoordMode "Mouse", "Client"
 
 if (A_Args.Length = 0)
 {
-	MsgBox "This script needs to be run by Natro Macro! You are not supposed to run it manually."
+	MsgBox "This script needs to be run by Nexa Macro! You are not supposed to run it manually."
 	ExitApp
 }
 
@@ -1033,17 +1035,17 @@ nm_command(command)
 					},
 					{
 						"name": "' commandPrefix 'stop",
-						"value": "Stop and reload Natro Macro (``F3``)",
+						"value": "Stop and reload Nexa Macro (``F3``)",
 						"inline": true
 					},
 					{
 						"name": "' commandPrefix 'pause",
-						"value": "Pause/unpause Natro Macro (``F2``)",
+						"value": "Pause/unpause Nexa Macro (``F2``)",
 						"inline": true
 					},
 					{
 						"name": "' commandPrefix 'start",
-						"value": "Start Natro Macro (``F1``)",
+						"value": "Start Nexa Macro (``F1``)",
 						"inline": true
 					},
 					{
@@ -1132,7 +1134,7 @@ nm_command(command)
 
 		case "stop","reload":
 		DetectHiddenWindows 1
-		if WinExist("natro_macro ahk_class AutoHotkey")
+		if WinExist("nexa_macro ahk_class AutoHotkey")
 		{
 			PostMessage 0x5550, 3
 			discord.SendEmbed("Stopping Macro...", 5066239, , , , id)
@@ -1147,7 +1149,7 @@ nm_command(command)
 		else
 		{
 			DetectHiddenWindows 1
-			if WinExist("natro_macro ahk_class AutoHotkey")
+			if WinExist("nexa_macro ahk_class AutoHotkey")
 			{
 				PostMessage 0x5550, 2
 				discord.SendEmbed(((MacroState = 2) ? "Pausing" : "Unpausing") " Macro...", 5066239, , , , id)
@@ -1161,7 +1163,7 @@ nm_command(command)
 		if (MacroState = 0)
 		{
 			DetectHiddenWindows 1
-			if WinExist("natro_macro ahk_class AutoHotkey"){
+			if WinExist("nexa_macro ahk_class AutoHotkey"){
 				PostMessage 0x5550, 1
 				discord.SendEmbed("Starting Macro...", 5066239, , , , id)
 			}
@@ -1178,11 +1180,11 @@ nm_command(command)
 		{
 			windowPid := WinGetPID()
 			DetectHiddenWindows 1
-			if WinExist("natro_macro ahk_class AutoHotkey")
+			if WinExist("nexa_macro ahk_class AutoHotkey")
 				natroPID := WinGetPID()
 			DetectHiddenWindows 0
 			if (windowPID = natroPID)
-				discord.SendEmbed("Cannot close Natro Macro window!", 16711731, , , , id)
+				discord.SendEmbed("Cannot close Nexa Macro window!", 16711731, , , , id)
 			else
 			{
 				title := WinGetTitle("ahk_id " hwnd)
@@ -1235,7 +1237,7 @@ nm_command(command)
 		{
 			delay := params[2] ? params[2] : 0
 			DetectHiddenWindows 1
-			if WinExist("natro_macro ahk_class AutoHotkey")
+			if WinExist("nexa_macro ahk_class AutoHotkey")
 			{
 				PostMessage 0x5557, delay
 				discord.SendEmbed((delay > 0) ? ("Rejoining after " delay " seconds!") : "Rejoining...", 5066239, , , , id)
@@ -1253,7 +1255,7 @@ nm_command(command)
 
 		case "keep":
 		DetectHiddenWindows 1
-		if WinExist("natro_macro ahk_class AutoHotkey")
+		if WinExist("nexa_macro ahk_class AutoHotkey")
 		{
 			try
 				result := SendMessage(0x5558, 1, , , , , , , 2000)
@@ -1280,7 +1282,7 @@ nm_command(command)
 
 		case "replace":
 		DetectHiddenWindows 1
-		if WinExist("natro_macro ahk_class AutoHotkey")
+		if WinExist("nexa_macro ahk_class AutoHotkey")
 		{
 			try
 				result := SendMessage(0x5558, 2, , , , , , , 2000)
@@ -2075,7 +2077,7 @@ nm_command(command)
 			case "0","1","on","off":
 			state := (params[2] = "on") ? 1 : (params[2] = "off") ? 0 : params[2]
 			DetectHiddenWindows 1
-			if WinExist("natro_macro ahk_class AutoHotkey")
+			if WinExist("nexa_macro ahk_class AutoHotkey")
 			{
 				try
 					result := SendMessage(0x5551, state, , , , , , , 2000)
@@ -2135,7 +2137,7 @@ nm_command(command)
 				Iniwrite "1", "settings\nm_config.ini", "Shrine", "ShrineIndex" n
 				Iniwrite "0", "settings\nm_config.ini", "Shrine", "LastShrine"
 				DetectHiddenWindows 1
-				if WinExist("natro_macro ahk_class AutoHotkey") {
+				if WinExist("nexa_macro ahk_class AutoHotkey") {
 					PostMessage 0x5552, 230+n, 0 ; ShrineAmount
 					PostMessage 0x5553, 56+n, 9 ; ShrineIndex
 					PostMessage 0x5553, 54+n, 9 ; ShrineItem
@@ -2217,7 +2219,7 @@ nm_command(command)
 				Iniwrite 0, "settings\nm_config.ini", "Blender", "BlenderTime" n
 				IniWrite n, "settings\nm_config.ini", "Blender", "BlenderRot"
 				DetectHiddenWindows 1
-				if WinExist("natro_macro ahk_class AutoHotkey") {
+				if WinExist("nexa_macro ahk_class AutoHotkey") {
 					PostMessage 0x5552, 232+n, 0 ; BlenderAmount
 					PostMessage 0x5552, 238+n, 0 ; BlenderTime
 					PostMessage 0x5553, 58+n, 8 ; BlenderIndex
@@ -2433,13 +2435,13 @@ nm_command(command)
 			discord.SendEmbed("Item ``" UI "`` is not valid", 5066239, , , , id)
 		else
 			DetectHiddenWindows 1
-			if WinExist("natro_macro ahk_class AutoHotkey")
+			if WinExist("nexa_macro ahk_class AutoHotkey")
 				SendMessage(0x5559, ObjHasValue(items,closestItem.item),,,,,,,2000)	
 			DetectHiddenWindows 0
 
 		case 'Debug', 'Debuglog':
 			DetectHiddenWindows 1
-			if WinExist("natro_macro ahk_class AutoHotkey"){
+			if WinExist("nexa_macro ahk_class AutoHotkey"){
 				static os_version:='', processorName:='', RAMAmount:=''
 				if !os_version || !processorName || !RAMAmount
 					winmgmts := ComObjGet("winmgmts:")
@@ -2469,7 +2471,7 @@ nm_command(command)
 					str := StrReplace(StrReplace(StrReplace(str, '\', '\\'), '`n', '\n'), '`r', '')
 				}
 				A_Clipboard := str
-				discord.SendEmbed('**Debug Log**\nTo get help with debugging you can join [our discord](https:\/\/discord.gg\/invite\/xbkXjwWh8U)', , str, , , id)
+				discord.SendEmbed('**Debug Log**', , str, , , id)
 			}
 			DetectHiddenWindows 0
 
@@ -2539,7 +2541,7 @@ UpdateStr(var, value, section)
 	try %var% := value
 	IniWrite value, "settings\nm_config.ini", section, var
 	DetectHiddenWindows 1
-	if WinExist("natro_macro ahk_class AutoHotkey")
+	if WinExist("nexa_macro ahk_class AutoHotkey")
 		PostMessage 0x5553, settings[var].enum, sections[section]
 	if WinExist("background.ahk ahk_class AutoHotkey")
 		PostMessage 0x5553, settings[var].enum, sections[section]
@@ -2551,7 +2553,7 @@ UpdateInt(var, value, section)
 	try %var% := value
 	IniWrite value, "settings\nm_config.ini", section, var
 	DetectHiddenWindows 1
-	if WinExist("natro_macro ahk_class AutoHotkey")
+	if WinExist("nexa_macro ahk_class AutoHotkey")
 		PostMessage 0x5552, settings[var].enum, value
 	if WinExist("background.ahk ahk_class AutoHotkey")
 		PostMessage 0x5552, settings[var].enum, value

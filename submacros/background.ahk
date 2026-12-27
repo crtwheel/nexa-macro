@@ -1,14 +1,16 @@
 ﻿/*
-Natro Macro (https://github.com/NatroTeam/NatroMacro)
-Copyright © Natro Team (https://github.com/NatroTeam)
+Nexa Macro - a modified fork of Natro Macro (https://github.com/NatroTeam/NatroMacro)
+Original work Copyright © Natro Team (https://github.com/NatroTeam)
+Modifications Copyright © Nexa Macro contributors
 
-This file is part of Natro Macro. Our source code will always be open and available.
+This file is part of Nexa Macro. Our source code will always be open and available.
 
-Natro Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Nexa Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
 
-Natro Macro is distributed in the hope that it will be useful. This does not give you the right to steal sections from our code, distribute it under your own name, then slander the macro.
+Nexa Macro is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-You should have received a copy of the license along with Natro Macro. If not, please redownload from an official source.
+You should have received a copy of the GNU General Public License along with Nexa Macro (see LICENSE.md). If not, see <https://www.gnu.org/licenses/>.
 */
 
 ;//todo: Lots of inefficient code here. Switch to PostMessages instead of writing to nm_config and general rewrites
@@ -27,7 +29,7 @@ SetWorkingDir A_ScriptDir "\.."
 
 if (A_Args.Length = 0)
 {
-	msgbox "This script needs to be run by Natro Macro! You are not supposed to run it manually."
+	msgbox "This script needs to be run by Nexa Macro! You are not supposed to run it manually."
 	ExitApp
 }
 
@@ -101,9 +103,9 @@ nm_deathCheck(){
 		catch
 			return
 		if (result = 1) {
-			if WinExist("natro_macro ahk_class AutoHotkey") {
+			if WinExist("nexa_macro ahk_class AutoHotkey") {
 				PostMessage 0x5555, 1, 1
-				Send_WM_COPYDATA("You Died", "natro_macro ahk_class AutoHotkey")
+				Send_WM_COPYDATA("You Died", "nexa_macro ahk_class AutoHotkey")
 			}
 			LastDeathDetected := nowUnix()
 		}
@@ -121,9 +123,9 @@ nm_guidCheck(){
 		confirm:=0
 		if ((FieldGuidDetected = 0) && (state = 1)) {
 			FieldGuidDetected := 1
-			if WinExist("natro_macro ahk_class AutoHotkey") {
+			if WinExist("nexa_macro ahk_class AutoHotkey") {
 				PostMessage 0x5555, 6, 1
-				Send_WM_COPYDATA("Detected: Guiding Star Active", "natro_macro ahk_class AutoHotkey")
+				Send_WM_COPYDATA("Detected: Guiding Star Active", "nexa_macro ahk_class AutoHotkey")
 			}
 			LastFieldGuidDetected := nowUnix()
 		}
@@ -133,7 +135,7 @@ nm_guidCheck(){
 		if (confirm >= 5) {
 			confirm:=0
 			FieldGuidDetected := 0
-			if WinExist("natro_macro ahk_class AutoHotkey") {
+			if WinExist("nexa_macro ahk_class AutoHotkey") {
 				PostMessage 0x5555, 6, 0
 			}
 		}
@@ -149,13 +151,13 @@ nm_popStarCheck(){
 	if (result = 1) { ;Has Pop
 		if (HasPopStar = 0){
 			HasPopStar := 1
-			if WinExist("natro_macro ahk_class AutoHotkey") {
+			if WinExist("nexa_macro ahk_class AutoHotkey") {
 				PostMessage 0x5555, 7, 1
 			}
 		}
 		if (HasPopStar && (PopStarActive = 1)){
 			PopStarActive := 0
-			if WinExist("natro_macro ahk_class AutoHotkey") {
+			if WinExist("nexa_macro ahk_class AutoHotkey") {
 				PostMessage 0x5555, 8, 0
 			}
 			if WinExist("StatMonitor.ahk ahk_class AutoHotkey") {
@@ -165,9 +167,9 @@ nm_popStarCheck(){
 	} else {
 		if (HasPopStar && (PopStarActive = 0) && (state = 1)){
 			PopStarActive := 1
-			if WinExist("natro_macro ahk_class AutoHotkey") {
+			if WinExist("nexa_macro ahk_class AutoHotkey") {
 				PostMessage 0x5555, 8, 1
-				;Send_WM_COPYDATA("Detected: Pop Star Active", "natro_macro ahk_class AutoHotkey")
+				;Send_WM_COPYDATA("Detected: Pop Star Active", "nexa_macro ahk_class AutoHotkey")
 			}
 			if WinExist("StatMonitor.ahk ahk_class AutoHotkey") {
 				PostMessage 0x5556, 1, 1
@@ -199,9 +201,9 @@ nm_CheckNight() {
 		nightConfidence := 0
 		if (nowUnix()-NightLastDetected > 300 || nowUnix()-NightLastDetected < 0) {
 			NightLastDetected := nowUnix()
-			if WinExist("natro_macro ahk_class AutoHotkey") {
+			if WinExist("nexa_macro ahk_class AutoHotkey") {
 				PostMessage 0x5552, 368, night
-				Send_WM_COPYDATA("Detected: Night", "natro_macro ahk_class AutoHotkey")
+				Send_WM_COPYDATA("Detected: Night", "nexa_macro ahk_class AutoHotkey")
 			}
 		}
 	}
@@ -338,7 +340,7 @@ nm_backpackPercent(){
 			}
 		}
 	}
-	if ((BackpackPercent != LastBackpackPercent) && WinExist("natro_macro ahk_class AutoHotkey")) {
+	if ((BackpackPercent != LastBackpackPercent) && WinExist("nexa_macro ahk_class AutoHotkey")) {
 		PostMessage 0x5555, 4, BackpackPercent
 		LastBackpackPercent := BackpackPercent
 	}
@@ -365,7 +367,7 @@ nm_backpackPercentFilter(){
 	}
 	i:=Mod(i+1, 6)
 	if (BackpackPercentFiltered != LastBackpackPercentFiltered) {
-		if WinExist("natro_macro ahk_class AutoHotkey") {
+		if WinExist("nexa_macro ahk_class AutoHotkey") {
 			PostMessage 0x5555, 5, BackpackPercentFiltered
 		}
 		LastBackpackPercentFiltered := BackpackPercentFiltered
@@ -402,8 +404,8 @@ nm_guidingStarDetect(){
 			catch
 				return
 			if (result = 1) {
-				if WinExist("natro_macro ahk_class AutoHotkey") {
-					Send_WM_COPYDATA(value, "natro_macro ahk_class AutoHotkey", 1)
+				if WinExist("nexa_macro ahk_class AutoHotkey") {
+					Send_WM_COPYDATA(value, "nexa_macro ahk_class AutoHotkey", 1)
 					LastGuidDetected := nowUnix()
 					break
 				}
@@ -429,8 +431,8 @@ nm_dailyReconnect(){
 	}
 	if((Number(ReconnectMin)=RCminUTC) && HourReady && (MacroState = 2)) {
 		LastDailyReconnect := nowUnix()
-		if WinExist("natro_macro ahk_class AutoHotkey") {
-			Send_WM_COPYDATA("Closing: Roblox, Daily Reconnect", "natro_macro ahk_class AutoHotkey")
+		if WinExist("nexa_macro ahk_class AutoHotkey") {
+			Send_WM_COPYDATA("Closing: Roblox, Daily Reconnect", "nexa_macro ahk_class AutoHotkey")
 			PostMessage 0x5557, 60
 		}
 	}
@@ -440,9 +442,9 @@ nm_EmergencyBalloon(){
 	static LastEmergency:=0
 	if ((EmergencyBalloonPingCheck = 1) && (ConvertBalloon != "Never") && (nowUnix() - LastEmergency > 60) && ((time := nowUnix() - LastConvertBalloon) > 2700) && (time < 3600))
 	{
-		if WinExist("natro_macro ahk_class AutoHotkey") {
+		if WinExist("nexa_macro ahk_class AutoHotkey") {
 			duration := DurationFromSeconds(time, "m'm' ss's'")
-			Send_WM_COPYDATA("Detected: No Balloon Convert in " duration, "natro_macro ahk_class AutoHotkey")
+			Send_WM_COPYDATA("Detected: No Balloon Convert in " duration, "nexa_macro ahk_class AutoHotkey")
 			LastEmergency := nowUnix()
 		}
 	}

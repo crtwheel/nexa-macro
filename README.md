@@ -1,119 +1,107 @@
-<!--
-  /\ \ \__ _| |_ _ __ ___     /\/\   __ _  ___ _ __ ___  
- /  \/ / _` | __| '__/ _ \   /    \ / _` |/ __| '__/ _ \ 
-/ /\  / (_| | |_| | | (_) | / /\/\ \ (_| | (__| | | (_) |
-\_\ \/ \__,_|\__|_|  \___/  \/    \/\__,_|\___|_|  \___/                                                    
+﻿# Nexa Macro
 
-Thanks for downloading Natro Macro!
+**Nexa Macro** is a modern, fast macro for **Bee Swarm Simulator** on Roblox (Windows).
+It is a modified fork of [Natro Macro](https://github.com/NatroTeam/NatroMacro) by Natro Team, rebuilt with a new identity, a dark graphite/azure/cyan theme, and a cleaner interface.
 
-To start the macro, just open 'START.bat'!
+> **License:** GNU GPL v3.0. Nexa Macro is open source. See [LICENSE.md](LICENSE.md) and [NOTICE.md](NOTICE.md).
 
-If you need help or want to discuss, join our Discord server!
+---
 
-Feel free to give us a Star on GitHub!
+## Quick start
 
-IMPORTANT:
-Make sure you are only downloading from an official source!
-The only official sources are:
- - our GitHub page (https://github.com/NatroTeam/NatroMacro)
- - our Discord server (https://discord.gg/natromacro)
+1. Open `START.bat` (AutoHotkey v2 is bundled in `submacros/`, so no extra install is needed).
+2. Open Roblox and join **Bee Swarm Simulator**.
+3. Use these Roblox settings: Graphics Quality **LOWEST**, Text Size **LOWEST**, **Classic** camera, **Keyboard** movement, **Shift Lock OFF**.
+4. In the **Gather** tab, pick the fields you want and choose a pattern for each field.
+5. Press **F1** to start, **F2** to pause, **F3** to stop and reload.
+6. Watch the **Status** tab for logs and stats.
+7. Open the **Nexa** tab for AI screen reading (Nexa Vision), virtual desktop mode and a setup check, and the **NxAI** tab for the Bee Swarm AI (whole-field view, on-field sweep watch, auto-collect tokens, **AI Gather** with a Farm field picker, background training and versions).
 
->>> IGNORE BELOW THIS LINE <<<
--->
+The **Misc → Quick Start Guide** button in the app shows the same steps at any time.
 
-<!-- no official site warning -->
-> [!CAUTION]
-> We do **not** have a website. The only official place to download Natro Macro is this repository and [discord.gg/natromacro][discord-link].
+---
 
-<div align="center">
+## What is new in Nexa Macro
 
-<!-- logo banner -->
-<picture>
-  <source width="200px" media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/NatroTeam/.github/main/profile/assets/banners/natro-logo-light.svg"> <!-- light theme (black text) -->
-  <img src="https://raw.githubusercontent.com/NatroTeam/.github/main/profile/assets/banners/natro-logo-dark.svg"> <!-- dark theme (light text) -->
-</picture>
-<br>
+- **NxAI v2.0.0 – token neural sweep brain, walk back to the hive, no blind walks**: the sweep brain is now a real tokenized neural network (`lib\nxai_sweep_learn.ahk`, model schema 3, `algo=token-mlp`): a tokenizer turns each look into 12 tokens (9 view-patch density tokens, near, coverage, trend) from a 47-token vocabulary; every token id has a learned 3-number embedding, and the 36 embedding values plus 7 dense look features go through a 10-unit tanh hidden layer to one P(edge) output (592 weights, about 6 KB). `tools\nxai_sweep_train.ahk` trains it with backpropagation (8 epochs, about 15 s) on 90 normal + 28 sparse simulated legs plus real look rows, then keeps its self-play mining loop and mastery targets. Shipped model: test accuracy 99.3 % (TPR 98.8 %, FPR 0.0 %), hard holdout 98.5 %, hard cruise miss 0.5 %, `minProb=0.94`, `cruiseMax=0.10`; self-play holdout 120 legs with 0 missed and 1 early; targets met (`mastery=1`). Look rows now store the model inputs (`row<TAB>label<TAB>tok1..tok12<TAB>d1..d7`); old 8-feature rows are ignored. The sweep no longer walks blind: the table fallback is removed, the calibration feeler and lost-field search use short 1-2 tile moves and undo their moves, and when the field edges are not visible the cycle stops with "field edges not visible" / "no field colour in view" instead of walking into walls. NxAI gather / NxAI-Sweep sets `FieldReturnType=Walk` (a full bag walks back to the hive) and `nm_GoGather` skips `nm_Reset(1)` when the character is already at the hive, so it just converts and walks to the field again. Model data version 9; app version 2.0.0. Checked offline only (trainer, loader, watch simulation with the model: 4 stripes, max 2 tiles off the field, no escape; no-field and unreadable-field starts stop and return to the start; log harvest, gate, cooldown, Train Now with 103 real rows -> `v002`, Use best, worker heartbeat/stop); not tested in a live Bee Swarm session, and the shipped model is trained on simulated looks only.
+- **NxAI v1.9.0 – self-training sweep brain**: the sweep brain now trains itself with self-play until it meets measured targets (`mastery=1`: generated test accuracy >= 98.5 % with TPR >= 98.5 % and FPR <= 2 %, hard holdout >= 95.5 % with cruise miss <= 1 %, 0 missed edges and at most 5 % early turns on a 120-leg self-play holdout, real-row agreement >= 95 % with >= 8 rows). `tools\nxai_sweep_train.ahk` plays simulated legs with the candidate brain, mines the looks from missed or early episodes, retrains and keeps the best snapshot for up to `selfRounds` rounds, and picks `minProb` and `cruiseMax` on generated rows (model schema 2). While targets are not met and `[sweep] selfTrain=1` (default), the hidden worker starts another run with a new seed every `selfTrainSec` seconds (default 120); it resets when mastered and still retrains when new look rows arrive. A non-mastered candidate is saved only when it scores above the current model, so retries do not pile up versions. Shipped model: 5,504 generated rows, test accuracy 98.7 % (TPR 98.9 %, FPR 1.5 %), hard holdout 95.9 %, self-play holdout 120 legs with 0 missed and 6 early (limit 6), `minProb=0.84`, `cruiseMax=0.10`; targets met, 0 mining rounds needed. Checked offline only (sandbox worker trained `v001` by itself; Train Now with conflicting real rows kept mastery 0 and rejected non-improving retries; heavy conflict was rejected by the gate; watch simulation confirmed edges with the model and the fixed rules). Not tested in a live Bee Swarm session; simulated and auto-labelled data are not live accuracy. `[sweep] useModel=0` still keeps the v1.7 fixed rules; model data version 8; app version 1.9.0.
+- **NxAI v1.8.0 – NxAI-Sweep uses its own learned model**: the sweep watch now saves one labelled look row per edge decision in `settings\nxai_sweep.log` (`<time> row<TAB>label<TAB>f1..f8`; label 1 = confirmed edge, 0 = false alarm or clear interior look) and, when `[sweep] useModel=1` (default) and a model is loaded, uses the learned sweep brain (`lib\nxai_sweep_learn.ahk`, `lib\nxai_sweep_learned.ini`) for the edge decision (P(edge) >= `minProb`, confirmed by a second capture) and the cruise decision (P(edge) <= `cruiseMax`). The model is a small 8-feature quadratic plus interaction logistic classifier (20 weights) that uses only look-local readings (near, coverage, ratios to the leg's rolling average and best coverage, rolling fill, low-signal terms), so it does not depend on leg length or position. `tools\nxai_sweep_train.ahk` trains it from generated field-simulation rows plus optional real rows harvested from the log into `settings\nxai_sweep_samples.tsv` (3:1 train/validation split); `lib\nxai_sweep_bgtrain.ahk` harvests rows, retrains hidden in the worker when `BgTrainEvery` new rows arrived, applies the same gate as the token brain (hard holdout drop <= 2 points, held-out real agreement >= 85 % with >= 8 rows), saves versions in `lib\nxai_sweep_versions` and deploys the model; **Train Now** and **Use best** handle the sweep brain too. Shipped model: generated data only (4,841 rows, test accuracy 99.6 %, hard holdout 96.4 %, `minProb=0.75`, `cruiseMax=0.10`). Offline Blue Flower simulation (14 stripes, 8 scenarios): 100 % coverage, looks 399-464 vs 453-556 for the fixed rules, max 0-1.5 tiles off the field vs 2.5-3.5 for the rules. Not tested in a live Bee Swarm session; simulated data and auto labels are not live accuracy. `[sweep] useModel=0` keeps the v1.7 fixed rules; model data version 7; app version 1.8.0.
+- **NxAI v1.7.0 – faster, smarter NxAI-Sweep (less standing still, more moving)**:
+  - **Fast sweep sensor**: the NxAI-Sweep watch no longer allocates an 8 MB bitmap and runs the 4,800-sample report scan on every look. One `BitBlt` copies the Roblox client into a reusable screen buffer (`NxAI_ClientDib`, `lib\nxai_core.ahk`) and `NxAI_SweepSenseMem` (`lib\nxai_field.ahk`) reads the same near-player band (10 x 7 cells, 5 samples, 2+ matches) plus a coarse 20 x 12 whole-view grid with the same 5-sample rule: 1,550 samples instead of 4,800. Offline on synthetic 1920 x 1080 frames the fast sensor took 4-8 ms against 15-26 ms for the full scan, with near within 0.03 and coverage within 0.05. `NxAI_ScanFieldBitmap` stays for the GUI and tests.
+  - **Adaptive cruise**: deep inside the field, with a strong steady flower signal and more than 4 tiles left before the measured far edge, the watch now moves 2 tiles per look (`[sweep] cruiseTiles=2`, range 1-4). Near the expected edge and whenever the signal weakens it moves 1 tile per look again, so edge detection and back-off keep 1-tile precision. In the offline Blue Flower sweep simulation (14 stripes, 634 tiles, max 1.5 tiles off the field) this cut looks from 760 to 448 (-41 %) and key-down/Walk/key-up calls from 746 to 434 (-42 %), with the same tiles, stripes, end spot and edge distance. A reading at the current spot is reused as the next leg-start reading (cleared by every move), and pending tokens are also collected right after a leg-start reading and after an edge back-off.
+  - **Token checks that skip the full scan**: every `tokenMinMs` (default now 1000 ms, was 1400 ms) the watch runs a cheap colour prescan on the screen buffer first (`NxAI_TokenMaybeMem`, `lib\nxai_tokens.ahk`, ~16 ms on a plain synthetic field, ~3 ms on a token frame). The full token finder (~75-145 ms) runs only when the prescan finds token-coloured pixels, straight on the screen buffer (`nxaiT_FindTokensMem` / `NxAI_BestTokenMem`; the old bitmap functions wrap them). `NxAI_TokenTick` and `NxAI_CollectTokens` use the same buffer, and the token chase has shorter dead waits plus the fast field leash. Token memory, dud rules, scoring and the learned-brain gate are unchanged.
+  - **Review fixes**: the `[sweep] tokenMinMs` comment now matches the code (a token check runs at most every `tokenMinMs`, not on every look: prescan first, full token scan only when the prescan finds token-coloured pixels, no check while a token is pending) and wrong comment numbers were corrected (fast sensor 1,550 samples, prescan every 8th pixel). The walk script now writes sweep start, first look, result, stop reason and errors to `settings\nxai_sweep.log`, so a silent or stopped watch can be diagnosed.
+  - **Honest scope**: same AutoHotkey v2 code, no new compiler or runtime (not Rust). Walk speed per tile is unchanged; the gain is fewer and cheaper pauses and key presses. This is measured offline only, not in a live Bee Swarm session, and there is no "100x" claim. Model data version 6; app version 1.7.0.
+- **NxAI v1.6.0 – choose the farm field, background training with versions, fewer walk-offs**:
+  - **Farm field picker**: new **Farm field** dropdown on the NxAI tab ("Auto (best field)" plus the 17 fields in the model table), saved as `GatherField`. AI Gather now farms the field you pick every cycle; a locked field is still allowed with a "needs N bees" note in the report; an empty or unknown value falls back to Auto. Auto mode (scoring, +6% stay bonus, slot 1 restore) works as before.
+  - **Background training and versions**: new hidden worker `tools\nxai_bgtrain.ahk` (started with the macro, exits with it, never takes focus and never sends keys). Every `BgIntervalSec` seconds it grabs the Roblox client with `PrintWindow` (screen only while Roblox is in front), saves strictly auto-labelled visual feature rows to `settings\nxai_real_samples.tsv` (positive when the learned brain is >= 0.90 sure and rule confidence >= 0.50, negative when <= 0.08, 4 positive / 2 negative rows per kind per frame, de-duplicated, capped at `BgMaxSamples=4000`), and retrains hidden when `BgTrainEvery` new rows arrived. The trainer mixes the real rows with the generated rows (3:1 train/validation split per kind; generated test split and hard holdout stay generated-only). A candidate is kept only when its generated hard-holdout accuracy is at most 2 points below the current model and its held-out real agreement is at least 85% per kind with at least 8 validation rows. Kept models are saved as versions in `lib\nxai_versions` (up to 12, score = 0.5 x hard holdout + 0.3 x generated test + 0.2 x real validation), deployed to `lib\nxai_learned.ini` and picked up within 5 seconds; **Train Now** uses the same gate and versions, and **Use best** restores the highest-scored saved version. The "visual model" is still the small 8-feature classifier on screenshot-derived features, not a deep neural network; auto labels can be wrong and the gate protects the current model.
+  - **Fewer walk-offs**: token runs now have a field leash (stop when the field colour leaves the screen, the token spot becomes a dud); after a token, a failed recalibration searches for the field and calibrates again, and only stops with "lost field after token" when no field colour is found within 6 tiles, with all keys released and failed moves undone; recovery and calibration no longer start from a spot that only sees the field in the distance, so the sweep no longer walks a blind leg outside the field after a token.
+  - **Settings and model**: new `GatherField=Auto`, `BackgroundTrain=1`, `BgIntervalSec=20`, `BgTrainEvery=24`, `BgMaxSamples=4000`; model data version 5; app version 1.6.0. Not yet tested in a live Bee Swarm session.
+- **NxAI v1.5.0 – NxAI-Sweep now farms the whole field**:
+  - **Relative edge sensor** (`lib/nxai_field.ahk`, `lib/nxai_sweep.ahk`): the field scan now takes 5 spread samples per cell (40 x 24 cells, 15-31 ms) and the near-player band is 10 x 7 cells. The watch no longer uses fixed near cut-offs that read a sparse field as "off field" and trapped the sweep near the sprinkler. It keeps a rolling average of the last 12 near probes, calls an edge at 32% of that average (or 18% of the leg's best whole-frame coverage), confirms every edge with a second capture, and backs off one tile at a time up to 4 tiles until the flower signal returns.
+  - **Long-axis whole-field sweep**: calibration measures both real axes with a 2-tile feeler and guarded legs; the longer measured axis becomes the stripe direction, the shorter becomes the side-step direction. Side-steps are clamped by the measured lateral span, so the sweep cannot drift away sideways; stripes are bounded by the measured span; tokens are still checked about every 1.4 s and the edges are measured again after each token run.
+  - **Table fallback**: if the sensor sees too little flower colour or calibration fails its sanity check, the watch undoes its moves and walks a full-field lawnmower path from the field size table and the sprinkler location setting, then walks the exact moves back to the start. Capture or move-key failures stop the sweep safely with all keys released. Docs: [NXAI.md](NXAI.md).
+- **NxAI v1.4.0 – learned brain v2 and safer AI Gather**: closed-loop boundary watch with fixed thresholds (replaced by the v1.5 relative sensor), **Learned brain v2** (`tools/nxai_train.ahk`, `lib/nxai_learn.ahk`, 8 features per token kind, 6,000 generated samples + 600 hard holdout, 24 weights, about 5.8 s; generated test accuracy honey 97.5%, treat 99.0%; hard holdout 96.0% / 99.3%; not real game screenshots), and **AI Gather hardening** (`lib/nxai_gather.ahk`: Roblox to front, larger at-hive crop, Mondo minute < 15, boost double-count fix, +6% stay bonus, enable NxAI, restore Gather slot 1 when AI Gather mode ends).
+- **NxAI v1.3.0 – AI Gather, screen-watching NxAI-Sweep and learned token brain**: new **AI Gather** button (hive and screen checks, field scoring, auto farm honey; re-picks before every gather cycle), NxAI-Sweep screen watch, fast-trained token classifier, token dud memory and **Train NxAI Now (fast)**.
+- **New name and identity** – Nexa Macro v1.5.0, new logo (tray icon, window icon, StatMonitor watermark).
+- **New default theme – "Nexa"** – deep graphite surfaces, azure buttons, cyan accents. Other themes are still available in **Settings → Gui Theme**, and "Nexa" can be picked again at any time.
+- **No forced auto-updates** – the fork does not download or install Natro Macro releases. Your install stays as it is.
+- **Cleaner interface** – footer links removed, new **About Nexa** box in Settings, **About Nexa Macro** and **Quick Start Guide** buttons in Misc, updated tray menu.
+- **Fixes** – fixed a settings bug in the Auto-Feeder background-included settings GUI, updated debug info to drop the removed release-channel fields, updated deprecated Discord log link.
+- **Community bug fixes (v1.1.0)** – ported bug-fix pull requests from the Natro Macro project: heartbeat timeout fix, reset-loop and hive confirmation fixes, planter timers, status log, pattern and menu fixes, and more.
+- **Fixed false "touchscreen enabled" warnings** – Windows also flags precision touchpads and pens as touch digitizers. Nexa Macro now asks Windows for the real pointer device type (GetPointerDevices), so laptops without a touch screen no longer get the warning.
+- **Fixed hive prompt detection** – recaptured "Make Honey" and added a new "Collect Pollen" bitmap for the new Roblox font, so hive confirmation works again.
+- **Fixed "Unable to detect in-game GUI offset"** – when the old top-bar bitmap does not match the new Roblox font, the GUI offset is now read from the "Honey" / "Pollen" label with Nexa Vision (Windows OCR), so the macro no longer stops with the warning dialog. The hive prompt check also accepts the OCR reading "Make Hone".
+- **Fixed early convert stop** – converting no longer ends while the game is still making honey after the bag bar hits zero.
+- **NxAI – local Bee Swarm AI (new "NxAI" tab)** – Nexa's own AI layer: a small local model (about 4 KB) plus a small learned token classifier v2 (about 2 KB, trained in about 5.8 seconds by `tools\nxai_train.ahk` on 6,000 generated samples plus a 600-sample hard holdout). CPU only, no GPU, no internet and no download. No deep neural network. See [NXAI.md](NXAI.md).
+  - **NxAI Field View** – when you start gathering, NxAI checks the field size table (17 fields, 1 tile = 4 studs) and adapts the settings to the whole field: the **NxAI-Sweep** full-field pattern, number of stripes, search limit for the stripe span and step, plus the field's own start, sprinkler and camera settings. The sweep watch then measures the real field edges, sweeps along the longer axis and backs off adaptively before each edge; if the sensor is blind it uses the field size table and the sprinkler location to walk the whole field and returns to its start. The **Scan Field Now** button reads the screen and shows field colour, on-field check, coverage, flowers around the player and visible size.
+  - **Token AI (auto-collect)** – finds Honey Tokens (gold coin with orange-brown drop) and Treats (brown biscuit in cyan rim), confirms each candidate with the learned brain, keeps a short token memory and dud memory, and scores each token by confidence, priority and distance. While gathering it pauses the pattern, walks to the best token with short key bursts, then resumes. Token kinds can be switched on or off in the NxAI tab.
+  - **Fixed the "tiny square" pattern default** – first-run Sunflower settings were Squares / M / 3 / Center 10, so the macro walked a small square in the middle of the field. New defaults use the Sunflower field defaults (CornerXSnake, M, 4, Upper Left, 8), and old untouched default settings are repaired to the field's own defaults at startup.
+- **Nexa Vision (AI screen reader)** – new **Nexa** tab. Uses the built-in Windows OCR engine (Windows.Media.Ocr): shows the text on the game screen, confirms the hive on reset when bitmaps miss, and clicks a Reconnect/Rejoin/Retry button when the macro is stuck in a reset loop. OCR engine code by Myurius (Natro Macro), GPL-3.0.
+- **Virtual Desktop mode** – new **Nexa** tab buttons "Move Roblox + Nexa to New Desktop" and "Bring Windows Back". Creates a new Windows virtual desktop, moves Roblox and Nexa Macro there, and brings you back, so farming has its own clean desktop. Note: Roblox only gets keyboard and mouse input on the desktop that is shown; for true background farming while you use the PC, use a second PC or a virtual machine.
+- **Setup Check** – new **Nexa** tab button that checks display scale, touchscreen, Roblox window, GUI offset and OCR readiness, with clear hints for each problem.
+- **About Revolution Macro** – Revolution Macro's model and dataset files are encrypted and cannot be loaded by other programs, so Nexa Vision is built on the Windows OCR engine. No Revolution code or assets are included.
 
-<!-- shields and contents -->
-[![][latest-release-shield]][latest-release-link]
-[![][downloads-shield]][downloads-link]
-[![][discord-shield]][discord-link]
-<br>
-An open-source Bee Swarm Simulator macro written in AutoHotkey!<br>
-</div>
+Everything else comes from Natro Macro v1.1.2 and stays under the GPL-3.0 license.
 
+---
 
-<a name="installation"><h2>🛠️ Installation</h2></a>
+## Tabs
 
-1. Download `Natro_Macro_v#.#.#.zip` from the [latest release][latest-release-link]
-2. Open `Natro_Macro_v#.#.#` and double-click the folder inside
-3. Run `START.bat` and wait for the macro to load
+| Tab | What it does |
+| --- | --- |
+| **Gather** | Choose fields, patterns, sprinters, and gather time limits. |
+| **Collect/Kill** | Collectors (pollen, honey, goo, etc.), bosses, bosses' timers, mobs, and kill options. |
+| **Boost** | Boosters, field boosters, and consistency options. |
+| **Quests** | Quest options, Black Bear, Robo Bear, and other quest helpers. |
+| **Planters** | Planter selection, auto-planting, and planter timers. |
+| **Status** | Live status log, stats (honey, pollen, tokens), and Discord integration. |
+| **Settings** | Theme, GUI options, hive settings, reconnect, character, movement, and About Nexa. |
+| **Misc** | Hive tools, calculators, auto-clicker, FPS editor, Discord tools, About Nexa Macro, Quick Start Guide. |
+| **Nexa** | Nexa Vision (AI screen reader), virtual desktop mode, and Setup Check. |
+| **NxAI** | NxAI Bee Swarm AI: whole-field Field View with pattern adaptation, full-field NxAI-Sweep (tokenized neural sweep brain, relative edge sensor, long-axis stripes, adaptive 2-tile cruise, fast sensor, token leash, post-token recovery, short safe recovery and stop instead of blind table walks, Watch sweep screen), auto-collect tokens with prescan, **AI Gather** (auto farm honey or your chosen **Farm field**, walks back to the hive with a full bag and does not reset at the hive, restores your slot 1 when it ends), background screenshot training with versions (**Train in background**, **Train Now**, **Use best**), field scan. |
+| **Credits** | Credits for the original Natro Team and supporters. |
 
+---
 
-<a name="community"><h2>🌎 Community</h2></a>
+## Requirements
 
-[**Join us on Discord!**][discord-link]
+- Windows 10 or Windows 11 (64-bit recommended).
+- [Roblox](https://www.roblox.com/) with **Bee Swarm Simulator**.
+- Screen resolution 1920x1080 is recommended (the UI is designed for it).
+- Nothing else: AutoHotkey v2 (32-bit and 64-bit) is included in `submacros/`.
+- NxAI needs no GPU, no extra download and no internet connection.
 
-This is where you can connect with the community, access guides and help channels, and download custom patterns, paths, and themes!
+---
 
-Discord is our main platform for troubleshooting and update news!
+## Credits and attribution
 
-<a href="https://discord.gg/natromacro">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="http://invidget.switchblade.xyz/natromacro?theme=light"> <!-- light theme -->
-    <img alt="discord-invite-widget" width=500 src="http://invidget.switchblade.xyz/natromacro"> <!-- dark theme -->
-  </picture>
-</a>
+Nexa Macro is a modified fork of **Natro Macro** (https://github.com/NatroTeam/NatroMacro), Copyright © Natro Team, licensed under the GNU GPL v3.0.
 
+- Original developers, contributors, and supporters are credited in the **Credits** tab.
+- This fork keeps the Natro Team copyright notice in every source file and marks all changes.
+- Bug-fix pull requests and OCR engine code from Natro Macro contributors are credited in `NOTICE.md` and in the source file headers.
+- NxAI token colour rules and field size table are adapted from AndrewStrong615/BSSMACRO (GPL-3.0); NxAI concepts use GPL-3.0 projects Project-Hivemind and silly-macro. The learned token model v2 is trained from 6,000 generated samples and a 600-sample hard holdout by `tools\nxai_train.ahk` and, when background training runs, from strict auto-labelled feature rows (numbers only, no images) of your own local Roblox window; nothing is uploaded, no third-party data or weights are included, and the reported generated-data accuracies are not live game accuracy. Revolution Macro is closed source and only its public documented behaviour ideas were used. See `NXAI.md` and `NOTICE.md`.
+- The source code of Nexa Macro is included in this folder and must stay open under GPL-3.0 if you share it.
 
-<a name="contributing"><h2>⌨️ Contributing</h2></a>
-
-Natro Macro is an open-source project. We greatly appreciate all contributions, whether you are helping us fix bugs or suggesting new features. If you want to get started, read our [Contributing Guidelines][contributing-link] first.
-
-- **Bugs**: If you find an issue or run into an error message while using the macro, please create a [bug report][bug-report-link].
-- **Suggestions**: If you have an idea for a feature that you'd like to see in the macro, please submit a [suggestion][suggestion-link].
-- **Code/Development**: If you are interested in developing features for the macro, check out the development repository @ [NatroMacroDev][natromacrodev-link]
-
-For discussions, please join us on [Discord][discord-link] instead!
-
-
-<a name="credits"><h2>💝 Credits</h2></a>
-
-Natro Macro wouldn't be possible without the help and inspiration of many extraordinary individuals.<br>
-We want to show our gratitude to all of you, so please check out our [list of credits][credits-link]!
-
-Thank you all for your hard work and support!
-
-
-<a name="stars"><h2>🌠 Stars</h2></a>
-
-If Natro Macro helped you, let us know by giving it a ⭐ $\color{yellow}{\textsf{Star}}$ on GitHub!<br>
-You can do this by clicking the Star button at the top of the page!
-
-<a href="https://github.com/NatroTeam/NatroMacro/stargazers">
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="http://reporoster.com/stars/NatroTeam/NatroMacro"> <!-- light theme -->
-    <img alt="stargazer-widget" src="http://reporoster.com/stars/dark/NatroTeam/NatroMacro"> <!-- dark theme -->
-  </picture>
-</a>
-
-<a name="license"><details><summary><h4>📝 License</h4></summary></a>
-Copyright © [Natro Team][github-profile-link]<br>
-This project is licensed under [GNU GPL v3.0](./LICENSE.md)
-
-</details>
-
-<!-- links -->
-[latest-release-shield]: https://img.shields.io/github/v/release/NatroTeam/NatroMacro?logo=github&logoColor=white&labelColor=black&color=faa125
-[latest-release-link]: https://github.com/NatroTeam/NatroMacro/releases/latest
-[downloads-shield]: https://img.shields.io/github/downloads/NatroTeam/NatroMacro/total?label=downloads&labelColor=black&color=40ca53&logo=data:image/svg%2bxml;base64,PHN2ZwogICB2aWV3Qm94PSIwIDAgMjQgMjQiCiAgIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+CiAgPHBhdGgKICAgICBmaWxsPSIjZmZmIgogICAgIGQ9Ik0gMTIsMC4yMDk2MTUxNSBBIDExLjc5MDM4NSwxMS43OTAzODUgMCAxIDAgMjMuNzkwMzg1LDEyIDExLjc5MDM4NSwxMS43OTAzODUgMCAwIDAgMTIsMC4yMDk2MTUxNSBaIE0gOS4zMDAwMDE5LDkuOTgzODQ0MiAxMC44MjA5NjIsMTEuNTE2NTk0IFYgNC45MjU3NjkxIGggMi4zNTgwNzYgViAxMS41MTY1OTQgTCAxNC42OTk5OTgsOS45OTU2MzQ2IDE2LjM2MjQ0MiwxMS42NTgwNzkgMTIsMTYuMDIwNTIxIDcuNjI1NzY3MiwxMS42NTgwNzkgWiBNIDE2LjcxNjE1NCwxOS4wNzQyMzEgSCA3LjI4Mzg0NjEgdiAtMi4zNTgwNzcgaCA5LjQzMjMwNzkgeiIKICAgICAvPgo8L3N2Zz4K
-[downloads-link]: https://github.com/NatroTeam/NatroMacro/releases
-[discord-shield]: https://img.shields.io/discord/1012610056921038868?logo=discord&logoColor=white&label=discord&labelColor=black&color=5865f2
-[discord-link]: https://discord.gg/natromacro
-[contributing-link]: https://github.com/NatroTeam/.github/blob/main/CONTRIBUTING.md
-[credits-link]: https://github.com/NatroTeam/.github/blob/main/CREDITS.md
-[bug-report-link]: https://github.com/NatroTeam/NatroMacro/issues/new?assignees=&labels=bug%2Cneeds+triage&projects=&template=bug.yml
-[suggestion-link]: https://github.com/NatroTeam/NatroMacro/issues/new?assignees=&labels=suggestion%2Cneeds+triage&projects=&template=suggestion.yml
-[github-profile-link]: http://github.com/NatroTeam
-[discord-banner-link]: https://invidget.switchblade.xyz/natromacro
-[natromacrodev-link]: https://github.com/NatroTeam/NatroMacroDev
+See [NOTICE.md](NOTICE.md) for the full modification notice.

@@ -1,14 +1,16 @@
 ﻿/*
-Natro Macro (https://github.com/NatroTeam/NatroMacro)
-Copyright © Natro Team (https://github.com/NatroTeam)
+Nexa Macro - a modified fork of Natro Macro (https://github.com/NatroTeam/NatroMacro)
+Original work Copyright © Natro Team (https://github.com/NatroTeam)
+Modifications Copyright © Nexa Macro contributors
 
-This file is part of Natro Macro. Our source code will always be open and available.
+This file is part of Nexa Macro. Our source code will always be open and available.
 
-Natro Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Nexa Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
 
-Natro Macro is distributed in the hope that it will be useful. This does not give you the right to steal sections from our code, distribute it under your own name, then slander the macro.
+Nexa Macro is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-You should have received a copy of the license along with Natro Macro. If not, please redownload from an official source.
+You should have received a copy of the GNU General Public License along with Nexa Macro (see LICENSE.md). If not, see <https://www.gnu.org/licenses/>.
 */
 
 #SingleInstance Force
@@ -41,7 +43,7 @@ ReloadScript(ahkpath) {
 }
 
 ; GUI skinning: https://www.autohotkey.com/boards/viewtopic.php?f=6&t=5841&hilit=gui+skin
-GuiTheme := IniRead("settings\nm_config.ini", "Settings", "GuiTheme", "MacLion3")
+GuiTheme := IniRead("settings\nm_config.ini", "Settings", "GuiTheme", "Nexa")
 DllCall(DllCall("GetProcAddress"
 	, "Ptr", DllCall("LoadLibrary", "Str", A_WorkingDir "\nm_image_assets\Styles\USkin.dll")
 	, "AStr", "USkinInit", "Ptr")
@@ -316,7 +318,7 @@ Loop {
 		TimersGui["psessionTotalHoney"].Text := IniRead("settings\nm_config.ini", "Status", "SessionTotalHoney", 0)
 	}
 
-	try TimersGui["pstatus"].Text := ControlGetText("Static4", "Natro ahk_class AutoHotkeyGUI")
+	try TimersGui["pstatus"].Text := ControlGetText("Static4", "Nexa ahk_class AutoHotkeyGUI")
 
 	Sleep (1100 - A_MSec)
 }
@@ -472,12 +474,12 @@ ba_setBlenderAmount(GuiCtrl, *) {
 		BlenderAmount%i% += (c = "Sub" && BlenderAmount%i% > 1) ? -1 : (c = "Add") ? 1 : 0
 		TimersGui["BlenderTextAmount" i].Text := "(" BlenderCount%i% "/" BlenderAmount%i% ") [" ((BlenderIndex%i% = "Infinite") ? "∞" : BlenderIndex%i%) "]"
 		IniWrite BlenderAmount%i%, "settings\nm_config.ini", "Blender", "BlenderAmount" i
-		if WinExist("natro_macro ahk_class AutoHotkey")
+		if WinExist("nexa_macro ahk_class AutoHotkey")
 			PostMessage 0x5552, 232 + i, BlenderAmount%i% ; BlenderAmount
 		If (LastBlenderRot = i) {
 			TimerInterval := BlenderAmount%LastBlenderRot% * 300
 			IniWrite TimerInterval, "settings\nm_config.ini", "Blender", "TimerInterval"
-			if WinExist("natro_macro ahk_class AutoHotkey")
+			if WinExist("nexa_macro ahk_class AutoHotkey")
 				PostMessage 0x5552, 237, TimerInterval ; TimerInterval
 		}
 	}
@@ -506,7 +508,7 @@ ba_setBlenderData(GuiCtrl, *) {
 		IniWrite 1, "settings\nm_config.ini", "Blender", "BlenderIndex" i
 		IniWrite 0, "settings\nm_config.ini", "Blender", "BlenderTime" i
 		IniWrite i, "settings\nm_config.ini", "Blender", "BlenderRot"
-		if WinExist("natro_macro ahk_class AutoHotkey") {
+		if WinExist("nexa_macro ahk_class AutoHotkey") {
 			PostMessage 0x5552, 232 + i, 0 ; BlenderAmount
 			PostMessage 0x5552, 238 + i, 0 ; BlenderTime
 			PostMessage 0x5553, 58 + i, 8 ; BlenderIndex
@@ -561,7 +563,7 @@ ba_AddBlenderItem(GuiCtrl?, *) {
 	IniWrite values.BAddamount, "settings\nm_config.ini", "Blender", "BlenderAmount" BlenderaddIndex
 	IniWrite AddBlenderItem, "settings\nm_config.ini", "Blender", "BlenderItem" BlenderaddIndex
 	IniWrite values.BAddindexOption ? "Infinite" : values.BAddindex, "settings\nm_config.ini", "Blender", "BlenderIndex" BlenderaddIndex
-	if WinExist("natro_macro ahk_class AutoHotkey") {
+	if WinExist("nexa_macro ahk_class AutoHotkey") {
 		PostMessage 0x5552, 232 + BlenderaddIndex, values.BAddamount ; BlenderAmount
 		PostMessage 0x5553, 58 + BlenderaddIndex, 8 ; BlenderIndex
 		PostMessage 0x5553, 61 + BlenderaddIndex, 8 ; BlenderItem
@@ -575,7 +577,7 @@ ba_setShrineAmount(GuiCtrl, *) {
 		ShrineAmount%i% += (c = "Sub" && ShrineAmount%i% > 1) ? -1 : (c = "Add") ? 1 : 0
 		TimersGui["ShrineTextAmount" i].Text := "(" ShrineAmount%i% ") [" ((ShrineIndex%i% = "Infinite") ? "∞" : ShrineIndex%i%) "]"
 		IniWrite ShrineAmount%i%, "settings\nm_config.ini", "Shrine", "ShrineAmount" i
-		if WinExist("natro_macro ahk_class AutoHotkey")
+		if WinExist("nexa_macro ahk_class AutoHotkey")
 			PostMessage 0x5552, 230 + i, ShrineAmount%i% ; ShrineAmount
 	}
 }
@@ -599,7 +601,7 @@ ba_setShrineData(GuiCtrl, *) {
 		IniWrite 0, "settings\nm_config.ini", "Shrine", "ShrineAmount" i
 		IniWrite 1, "settings\nm_config.ini", "Shrine", "ShrineIndex" i
 		IniWrite 0, "settings\nm_config.ini", "Shrine", "LastShrine"
-		if WinExist("natro_macro ahk_class AutoHotkey") {
+		if WinExist("nexa_macro ahk_class AutoHotkey") {
 			PostMessage 0x5552, 230 + i, 0 ; ShrineAmount
 			PostMessage 0x5553, 56 + i, 9 ; ShrineIndex
 			PostMessage 0x5553, 54 + i, 9 ; ShrineItem
@@ -653,7 +655,7 @@ ba_AddShrineItem(GuiCtrl?, *) {
 	IniWrite values.SAddamount, "settings\nm_config.ini", "Shrine", "ShrineAmount" ShrineaddIndex
 	IniWrite AddShrineItem, "settings\nm_config.ini", "Shrine", "ShrineItem" ShrineaddIndex
 	IniWrite values.SAddindexOption ? "Infinite" : values.SAddindex, "settings\nm_config.ini", "Shrine", "ShrineIndex" ShrineaddIndex
-	if WinExist("natro_macro ahk_class AutoHotkey") {
+	if WinExist("nexa_macro ahk_class AutoHotkey") {
 		PostMessage 0x5552, 230 + ShrineaddIndex, values.SAddamount ; ShrineAmount
 		PostMessage 0x5553, 56 + ShrineaddIndex, 9 ; ShrineIndex
 		PostMessage 0x5553, 54 + ShrineaddIndex, 9 ; ShrineItem
@@ -679,7 +681,7 @@ UpdateStr(var, value)
 	try %var% := value
 	IniWrite value, "settings\nm_config.ini", "Planters", var
 	DetectHiddenWindows 1
-	if WinExist("natro_macro ahk_class AutoHotkey")
+	if WinExist("nexa_macro ahk_class AutoHotkey")
 		PostMessage 0x5553, enum[var], 4
 }
 
@@ -725,7 +727,7 @@ UpdateInt(var, value)
 	try %var% := value
 	IniWrite value, "settings\nm_config.ini", "Planters", var
 	DetectHiddenWindows 1
-	if WinExist("natro_macro ahk_class AutoHotkey")
+	if WinExist("nexa_macro ahk_class AutoHotkey")
 		PostMessage 0x5552, enum[var], value
 }
 

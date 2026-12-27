@@ -1,23 +1,24 @@
 ﻿/*
-Natro Macro (https://github.com/NatroTeam/NatroMacro)
-Copyright © Natro Team (https://github.com/NatroTeam)
+Nexa Macro - a modified fork of Natro Macro (https://github.com/NatroTeam/NatroMacro)
+Original work Copyright © Natro Team (https://github.com/NatroTeam)
+Modifications Copyright © Nexa Macro contributors
 
-This file is part of Natro Macro. Our source code will always be open and available.
+This file is part of Nexa Macro. Our source code will always be open and available.
 
-Natro Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
+Nexa Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
 either version 3 of the License, or (at your option) any later version.
 
-Natro Macro is distributed in the hope that it will be useful. This does not give you the right to steal sections from our code, distribute it under your own name, then slander the macro.
+Nexa Macro is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-You should have received a copy of the license along with Natro Macro. If not, please redownload from an official source.
+You should have received a copy of the GNU General Public License along with Nexa Macro (see LICENSE.md). If not, see <https://www.gnu.org/licenses/>.
 */
 
 ;Compiler directives (currently not in use):
-;@Ahk2Exe-SetName Natro Macro
-;@Ahk2Exe-SetDescription Natro Macro
-;@Ahk2Exe-SetCompanyName Natro Team
-;@Ahk2Exe-SetCopyright Copyright © Natro Team
-;@Ahk2Exe-SetOrigFilename natro_macro.exe
+;@Ahk2Exe-SetName Nexa Macro
+;@Ahk2Exe-SetDescription Nexa Macro
+;@Ahk2Exe-SetCompanyName Nexa Macro contributors
+;@Ahk2Exe-SetCopyright Copyright © Natro Team and Nexa Macro contributors
+;@Ahk2Exe-SetOrigFilename nexa_macro.exe
 #MaxThreads 255
 #Requires AutoHotkey v2.0
 #SingleInstance Force
@@ -31,6 +32,21 @@ You should have received a copy of the license along with Natro Macro. If not, p
 #Include "nowUnix.ahk"
 #Include "ErrorHandling.ahk"
 #Include "HashFile.ahk"
+#Include "OCR.ahk"
+#Include "nm_Vision.ahk"
+#Include "nm_Desktop.ahk"
+#Include "nm_FieldRepair.ahk"
+#Include "nxai_core.ahk"
+#Include "nxai_learn.ahk"
+#Include "nxai_sweep_learn.ahk"
+#Include "nxai_sweep.ahk"
+#Include "nxai_tokens.ahk"
+#Include "nxai_field.ahk"
+#Include "nxai_collect.ahk"
+#Include "nxai_gather.ahk"
+#Include "nxai_bgtrain.ahk"
+#Include "nxai_sweep_bgtrain.ahk"
+#Include "nxai_ui.ahk"
 
 #Warn VarUnset, Off
 
@@ -67,11 +83,11 @@ ElevateScript() {
 		if (!A_IsAdmin || !(DllCall("GetCommandLine","Str") ~= " /restart(?!\S)"))
 			Try RunWait '*RunAs "' A_AhkPath '" /script /restart "' A_ScriptFullPath '"'
 		if !A_IsAdmin {
-			MsgBox "You must run Natro Macro as administrator in this folder!`nIf you don't want to do this, move the macro to a different folder (e.g. Downloads, Desktop)", "Error", 0x40010
+			MsgBox "You must run Nexa Macro as administrator in this folder!`nIf you don't want to do this, move the macro to a different folder (e.g. Downloads, Desktop)", "Error", 0x40010
 			ExitApp
 		}
 		; elevated but still can't write, read-only directory?
-		MsgBox "You cannot run Natro Macro in this folder!`nTry moving the macro to a different folder (e.g. Downloads, Desktop)", "Error", 0x40010
+		MsgBox "You cannot run Nexa Macro in this folder!`nTry moving the macro to a different folder (e.g. Downloads, Desktop)", "Error", 0x40010
 	}
 	else
 		file.Close()
@@ -112,7 +128,12 @@ OnMessage(0x5560, nm_copyDebugLog)
 OnMessage(0x0020, nm_WM_SETCURSOR)
 
 ; set version identifier
-VersionID := "1.1.2"
+VersionID := "2.0.0"
+
+; NxAI full-field sweep geometry for the current gather (set by nm_NxAIApplyPlan)
+NxSweepLen := 0, NxSweepStep := 0
+; NxAI AI Gather mode: 1 while the macro auto-picks the best field before each gather (AI Gather button)
+NxAIGatherMode := 0
 
 ;initial load warnings
 if (A_ScreenDPI != 96)
@@ -210,6 +231,9 @@ nm_importPatterns()
 					bypassWarning := 1
 				}
 			}
+			; Nexa: NxAI-Sweep is Nexa's own bundled pattern and is updated with Nexa, so never warn for it
+			if (pattern_name = "NxAI-Sweep")
+				bypassWarning := 1
 			if !bypassWarning {
 				MsgBox(
 					(
@@ -250,6 +274,9 @@ nm_importPatterns()
 			FieldUntilPack:=FieldPatternReps:=FieldPatternShift:=FieldSprinklerDist:=FieldRotateTimes:=FieldDriftCheck:=FieldPatternInvertFB:=FieldPatternInvertLR:=FieldUntilMins:=0
 
 			Walk(param1, param2?) => ""
+			NxAI_SweepStart(a, b?, c?, d?, e?, f?, g?, h?) => 0
+			NxAI_SweepRun(a, b?, c?) => -1
+			NxAI_SweepWatchOn() => 0
 			HyperSleep(param1) => ""
 			nm_Walk(param1, param2, param3?) => ""
 			Gdip_ImageSearch(*) => ""
@@ -359,7 +386,7 @@ nm_importConfig()
 	global
 	local config := Map() ; store default values, these are loaded initially
 
-	config["Settings"] := Map("GuiTheme", "MacLion3"
+	config["Settings"] := Map("GuiTheme", "Nexa"
 		, "AlwaysOnTop", 0
 		, "MoveSpeedNum", 28
 		, "MoveMethod", "Cannon"
@@ -467,13 +494,13 @@ nm_importConfig()
 	config["Gather"] := Map("FieldName1", "Sunflower"
 		, "FieldName2", "None"
 		, "FieldName3", "None"
-		, "FieldPattern1", "Squares"
+		, "FieldPattern1", "CornerXSnake"
 		, "FieldPattern2", "Lines"
 		, "FieldPattern3", "Lines"
 		, "FieldPatternSize1", "M"
 		, "FieldPatternSize2", "M"
 		, "FieldPatternSize3", "M"
-		, "FieldPatternReps1", 3
+		, "FieldPatternReps1", 4
 		, "FieldPatternReps2", 3
 		, "FieldPatternReps3", 3
 		, "FieldPatternShift1", 0
@@ -482,10 +509,10 @@ nm_importConfig()
 		, "FieldPatternInvertFB1", 0
 		, "FieldPatternInvertFB2", 0
 		, "FieldPatternInvertFB3", 0
-		, "FieldPatternInvertLR1", 0
+		, "FieldPatternInvertLR1", 1
 		, "FieldPatternInvertLR2", 0
 		, "FieldPatternInvertLR3", 0
-		, "FieldUntilMins1", 20
+		, "FieldUntilMins1", 10
 		, "FieldUntilMins2", 15
 		, "FieldUntilMins3", 15
 		, "FieldUntilPack1", 95
@@ -494,10 +521,10 @@ nm_importConfig()
 		, "FieldReturnType1", "Walk"
 		, "FieldReturnType2", "Walk"
 		, "FieldReturnType3", "Walk"
-		, "FieldSprinklerLoc1", "Center"
+		, "FieldSprinklerLoc1", "Upper Left"
 		, "FieldSprinklerLoc2", "Center"
 		, "FieldSprinklerLoc3", "Center"
-		, "FieldSprinklerDist1", 10
+		, "FieldSprinklerDist1", 8
 		, "FieldSprinklerDist2", 10
 		, "FieldSprinklerDist3", 10
 		, "FieldRotateDirection1", "None"
@@ -506,7 +533,7 @@ nm_importConfig()
 		, "FieldRotateTimes1", 1
 		, "FieldRotateTimes2", 1
 		, "FieldRotateTimes3", 1
-		, "FieldDriftCheck1", 1
+		, "FieldDriftCheck1", 0
 		, "FieldDriftCheck2", 1
 		, "FieldDriftCheck3", 1
 		, "CurrentFieldNum", 1)
@@ -1859,6 +1886,7 @@ nm_importFieldDefaults()
 	file := FileOpen(inipath, "w-d"), file.Write(ini), file.Close()
 }
 nm_importFieldDefaults()
+nm_RepairFieldDefaultsOnLoad() ; Nexa: repair old first-run Gather defaults (tiny square pattern)
 
 nm_LoadFieldDefaults()
 {
@@ -2179,7 +2207,7 @@ hBitmapsSB["None"] := 0
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ; SYSTEM TRAY
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-TraySetIcon "nm_image_assets\auryn.ico"
+TraySetIcon "nm_image_assets\nexa.ico"
 A_TrayMenu.Delete()
 A_TrayMenu.Add()
 A_TrayMenu.Add("Open Logs", (*) => ListLines())
@@ -2195,7 +2223,9 @@ A_TrayMenu.Add("Pause Macro", nm_pause)
 A_TrayMenu.Add("Stop Macro", stop)
 A_TrayMenu.Add()
 A_TrayMenu.Add("Show Timers", timers)
+A_TrayMenu.Add("Nexa Vision - Scan Screen", (*) => nm_VisionScan())
 A_TrayMenu.Add()
+A_TrayMenu.Add("About Nexa Macro", (*) => nm_AboutNexa())
 A_TrayMenu.Add("Close", (*) => ExitApp())
 A_TrayMenu.Add()
 A_TrayMenu.Default := "Start Macro"
@@ -2313,7 +2343,7 @@ nm_MsgBoxIncorrectRobloxSettings()
 	)
 
 	GuiClose(*){
-		if (IsSet(IncSettingsGui) && IsObject(AFBGIncSettingsGuiui))
+		if (IsSet(IncSettingsGui) && IsObject(IncSettingsGui))
 			IncSettingsGui.Destroy(), IncSettingsGui := ""
 	}
 	GuiClose()
@@ -2414,50 +2444,7 @@ nm_AutoUpdateHandler(req)
 }
 nm_AutoUpdateGUI(*)
 {
-	global
-	local size, downloads, posW, hBM, UpdateText, GuiCtrl
-	GuiClose(*){
-		if (IsSet(UpdateGui) && IsObject(UpdateGui))
-			UpdateGui.Destroy(), UpdateGui := ""
-	}
-	GuiClose()
-	UpdateGui := Gui("+AlwaysOnTop -MinimizeBox +Owner" MainGui.Hwnd, "Natro Macro Update")
-	UpdateGui.OnEvent("Close", GuiClose), UpdateGui.OnEvent("Escape", GuiClose)
-	UpdateGui.SetFont("s9 cDefault Norm", "Tahoma")
-	UpdateText := UpdateGui.Add("Text", "x20 w260 +Center +BackgroundTrans", "A newer version of Natro Macro was found!`nDo you want to update now?")
-
-	posW := TextExtent("Natro Macro v" VersionID " ⮕ v" LatestVer, UpdateText)
-	UpdateGui.Add("Text", "x" 149-posW//2 " y40 +BackgroundTrans", "Natro Macro v" VersionID " ⮕ ")
-	UpdateGui.Add("Text", "x+0 yp +c379e37 +BackgroundTrans", "v" LatestVer)
-
-	posW := TextExtent((size := Round(latest_release["assets"][1]["size"]/1048576, 2)) " MB // Downloads: " (downloads := latest_release["assets"][1]["download_count"]), UpdateText)
-	UpdateGui.Add("Text", "x" 150-posW//2 " y54 +BackgroundTrans", size " MB // Downloads: " downloads)
-
-	hBM := Gdip_CreateHBITMAPFromBitmap(bitmaps["githubgui"]), UpdateGui.Add("Picture", "x76 y+1 w16 h16 +BackgroundTrans", "HBITMAP:*" hBM).OnEvent("Click", GitHubRepoLink), DllCall("DeleteObject", "ptr", hBM)
-	UpdateGui.Add("Text", "x+4 yp+1 c0046ee +BackgroundTrans", "Patch Notes && Updates").OnEvent("Click", GitHubReleaseLink)
-
-	UpdateGui.SetFont("s8 w700")
-	local MajorUpdate := (StrSplit(VersionID, ".")[1] < StrSplit(LatestVer, ".")[1])
-	UpdateGui.Add("GroupBox", "x50 y+4 w200 h" (MajorUpdate ? 74 : 50), "Options")
-	UpdateGui.SetFont("Norm")
-	UpdateGui.Add("CheckBox", "xp+8 yp+16 Checked vCopySettings", "Copy Settings")
-	UpdateGui.Add("CheckBox", "xp+92 yp vCopyPatterns Checked" (!MajorUpdate) " Disabled" MajorUpdate, "Copy Patterns")
-	UpdateGui.Add("CheckBox", "xp-92 yp+16 vCopyPaths Checked" (!MajorUpdate) " Disabled" MajorUpdate, "Copy Paths")
-	UpdateGui.Add("CheckBox", "xp+92 yp vDeleteOld", "Delete v" VersionID)
-	if MajorUpdate
-		UpdateGui.Add("Button", "x60 y+5 w180 h18", "Why are some options disabled?").OnEvent("Click", nm_MajorUpdateHelp)
-
-	UpdateGui.SetFont("s9")
-	UpdateGui.Add("Button", "x8 y+12 w92 h26", "Never").OnEvent("Click", nm_NeverButton)
-	UpdateGui.Add("Button", "xp+96 yp wp hp vDismissButton", "Dismiss (120)").OnEvent("Click", nm_DismissButton)
-	SetTimer nm_DismissLabel, -1000
-
-	UpdateGui.SetFont("Bold")
-	(GuiCtrl := UpdateGui.Add("Button", "xp+96 yp wp hp", "Update")).OnEvent("Click", nm_UpdateButton)
-	UpdateGui.Show("w290 h168")
-	GuiCtrl.Focus()
-	WinWaitClose "ahk_id " UpdateGui.Hwnd, , 125
-	GuiClose()
+	MsgBox "Nexa Macro does not download updates. This build is based on Natro Macro v1.1.2.", "Nexa Macro", 0x40040
 }
 nm_DismissLabel()
 {
@@ -2549,7 +2536,7 @@ nm_MajorUpdateHelp(*)
 {
 	MsgBox "v" VersionID " to v" LatestVer " is a major version update.`n`n"
 	. "This means that backward compatibility of Paths and Patterns cannot be guaranteed, so they cannot be automatically copied.`n"
-	. "However, in Natro Macro, your Settings are guaranteed to be transferable to any new version, so that option remains enabled.`n`n"
+	. "However, in Nexa Macro, your Settings are guaranteed to be transferable to any new version, so that option remains enabled.`n`n"
 	. "For more information, you can review the convention at https://semver.org/", "Major Update", 0x1040
 }
 
@@ -2557,10 +2544,10 @@ nm_MajorUpdateHelp(*)
 ; CREATE GUI
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 OnExit(GetOut)
-MainGui := Gui((AlwaysOnTop ? "+AlwaysOnTop " : "") "+Border +OwnDialogs", "Natro Macro (Loading 0%)")
+MainGui := Gui((AlwaysOnTop ? "+AlwaysOnTop " : "") "+Border +OwnDialogs", "Nexa Macro (Loading 0%)")
 WinSetTransparent 255-floor(GuiTransparency*2.55), MainGui
 MainGui.Show("x" GuiX " y" GuiY " w490 h275")
-SetLoadingProgress(percent) => MainGui.Title := "Natro Macro (Loading " Round(percent) "%)"
+SetLoadingProgress(percent) => MainGui.Title := "Nexa Macro (Loading " Round(percent) "%)"
 MainGui.OnEvent("Close", (*) => ExitApp())
 MainGui.SetFont("s8 cDefault Norm", "Tahoma")
 MainGui.SetFont("w700")
@@ -2577,12 +2564,7 @@ MainGui.Add("Text", "x220 y240 w275 +BackgroundTrans +border vstate", "Startup: 
 hBM := Gdip_CreateHBITMAPFromBitmap(bitmaps["warninggui"])
 MainGui.Add("Picture", "+BackgroundTrans x482 y264 w14 h14 Hidden vImageUpdateLink", "HBITMAP:*" hBM).OnEvent("Click", nm_AutoUpdateGUI)
 DllCall("DeleteObject", "Ptr", hBM)
-hBM := Gdip_CreateHBITMAPFromBitmap(bitmaps["githubgui"])
-MainGui.Add("Picture", "+BackgroundTrans x" 494-VersionWidth-23 " y262 w18 h18 vImageGitHubLink", "HBITMAP:*" hBM)
-DllCall("DeleteObject", "Ptr", hBM)
-pBM := Gdip_BitmapConvertGray(bitmaps["discordgui"]), hBM := Gdip_CreateHBITMAPFromBitmap(pBM)
-MainGui.Add("Picture", "+BackgroundTrans x" 494-VersionWidth-48 " y263 w21 h16 vImageDiscordLink", "HBITMAP:*" hBM)
-Gdip_DisposeImage(pBM), DllCall("DeleteObject", "Ptr", hBM)
+; (footer social link icons were removed in Nexa Macro)
 
 ; control buttons
 MainGui.SetFont("s8 cDefault Norm", "Tahoma")
@@ -2594,12 +2576,10 @@ for k,v in ["PMondoGuid","PMondoGuidComplete","PFieldBoosted","PFieldGuidExtend"
 #include "*i %A_ScriptDir%\..\settings\personal.ahk"
 
 ; add tabs
-TabArr := ["Gather","Collect/Kill","Boost","Quests","Planters","Status","Settings","Misc","Credits"], (BuffDetectReset = 1) && TabArr.Push("Advanced")
+TabArr := ["Gather","Collect/Kill","Boost","Quests","Planters","Status","Settings","Misc","Nexa","NxAI","Credits"], (BuffDetectReset = 1) && TabArr.Push("Advanced")
 (TabCtrl := MainGui.Add("Tab", "x0 y-1 w500 h240 -Wrap", TabArr)).OnEvent("Change", (*) => TabCtrl.Focus())
 SendMessage 0x1331, 0, 20, , TabCtrl ; set minimum tab width
-; check for update
-try AsyncHttpRequest("GET", "https://api.github.com/repos/NatroTeam/NatroMacro/releases", nm_AutoUpdateHandler
-, Map("accept", "application/vnd.github+json", "X-GitHub-Api-Version", "2022-11-28"))
+; auto-update checks are disabled in Nexa Macro (Natro Macro releases do not apply to this fork)
 ; open Timers
 if (TimersOpen = 1)
 	run '"' exe_path32 '" /script "' A_WorkingDir '\submacros\PlanterTimers.ahk"'
@@ -2771,8 +2751,8 @@ MainGui.Add("Picture", "+BackgroundTrans vContributorsDevImage x5 y24 AltSubmit"
 MainGui.Add("Picture", "+BackgroundTrans vContributorsImage x253 y24 AltSubmit")
 
 MainGui.SetFont("w700")
-MainGui.Add("Text", "x15 y28 w225 +wrap +backgroundtrans cWhite", "Development")
-MainGui.Add("Text", "x261 y28 w225 +wrap +backgroundtrans cWhite", "Supporters")
+MainGui.Add("Text", "x15 y28 w225 +wrap +backgroundtrans cWhite", "Natro Team Devs")
+MainGui.Add("Text", "x261 y28 w225 +wrap +backgroundtrans cWhite", "Natro Supporters")
 
 MainGui.SetFont("s8 cDefault Norm", "Tahoma")
 MainGui.Add("Text", "x18 y43 w225 +wrap +backgroundtrans cWhite", "Special Thanks to the developers and testers!`nClick the names to view their Discord profiles!")
@@ -2796,7 +2776,7 @@ MainGui.Add("GroupBox", "x170 y106 w160 h62", "Roblox FPS Editor")
 MainGui.Add("GroupBox", "x170 y168 w160 h62 vAutoClickerButton", "AutoClicker (" AutoClickerHotkey ")")
 MainGui.Add("GroupBox", "x335 y24 w160 h84", "Macro Tools")
 MainGui.Add("GroupBox", "x335 y108 w160 h60", "Discord Tools")
-MainGui.Add("GroupBox", "x335 y168 w160 h62", "Bugs and Suggestions")
+MainGui.Add("GroupBox", "x335 y168 w160 h62", "Nexa Macro")
 MainGui.SetFont("s9 cDefault Norm", "Tahoma")
 ;hive tools
 MainGui.Add("Button", "x10 y40 w150 h40 vBasicEggHatcherButton Disabled", "Gifted Basic Bee`nAuto-Hatcher").OnEvent("Click", nm_BasicEggHatcher)
@@ -2817,9 +2797,34 @@ MainGui.Add("Button", "x340 y84 w150 h20 vAutoStartManagerGUI Disabled", "Auto-S
 ;discord tools
 MainGui.Add("Button", "x340 y124 w150 h40 vNightAnnouncementGUI Disabled", "Night Detection`nAnnouncement").OnEvent("Click", nm_NightAnnouncementGUI)
 ;reporting
-MainGui.Add("Button", "x340 y184 w150 h20 vReportBugButton Disabled", "Report Bugs").OnEvent("Click", nm_ReportBugButton)
-MainGui.Add("Button", "x340 y206 w150 h20 vMakeSuggestionButton Disabled", "Make Suggestions").OnEvent("Click", nm_MakeSuggestionButton)
+MainGui.Add("Button", "x340 y184 w150 h20 vAboutNexaButton Disabled", "About Nexa Macro").OnEvent("Click", nm_AboutNexa)
+MainGui.Add("Button", "x340 y206 w150 h20 vQuickStartButton Disabled", "Quick Start Guide").OnEvent("Click", nm_QuickStartGuide)
 MainGui.SetFont("s8 cDefault Norm", "Tahoma")
+
+; NEXA TAB (Nexa Vision, Virtual Desktop, Setup Check)
+; ------------------------
+TabCtrl.UseTab("Nexa")
+MainGui.SetFont("w700")
+MainGui.Add("GroupBox", "x5 y24 w240 h110", "Nexa Vision (AI screen reader)")
+MainGui.Add("GroupBox", "x5 y138 w240 h94", "Virtual Desktop")
+MainGui.Add("GroupBox", "x250 y24 w245 h126", "Nexa Vision Result")
+MainGui.Add("GroupBox", "x250 y154 w245 h78", "Setup Check")
+MainGui.SetFont("s9 cDefault Norm", "Tahoma")
+MainGui.Add("Button", "x12 y40 w226 h26 vVisionScanButton", "Scan Screen").OnEvent("Click", nm_VisionScan)
+MainGui.Add("Text", "x12 y72 w226 r3 +BackgroundTrans", "Reads the Roblox screen with Windows OCR. It helps confirm the hive on reset and reads the screen when the macro is stuck.")
+MainGui.Add("Button", "x12 y154 w226 h24 vDesktopMoveButton", "Move Roblox + Nexa to New Desktop").OnEvent("Click", nm_DesktopMoveClick)
+MainGui.Add("Button", "x12 y182 w226 h22 vDesktopBackButton", "Bring Windows Back").OnEvent("Click", nm_DesktopBackClick)
+MainGui.Add("Text", "x12 y208 w226 +BackgroundTrans", "Farming stops on other desktops.")
+MainGui.Add("Button", "x258 y168 w229 h26 vHealthCheckButton", "Run Setup Check").OnEvent("Click", nm_HealthCheck)
+MainGui.SetFont("s8 cDefault Norm", "Tahoma")
+MainGui.Add("Edit", "x258 y42 w229 h100 ReadOnly vVisionResult", "")
+MainGui.Add("Text", "x258 y200 w229 +BackgroundTrans", "Checks scale, touchscreen, Roblox and GUI offset.")
+
+; NxAI TAB (NxAI field view, token collection, settings adaptation)
+; ------------------------
+try NxAI_BuildTab(TabCtrl, MainGui)
+catch as e
+	nm_setStatus("Error", "NxAI tab: " e.Message)
 
 ; STATUS TAB
 ; ------------------------
@@ -2855,7 +2860,7 @@ MainGui.Add("GroupBox", "x5 y165 w160 h70", "Reset")
 MainGui.Add("GroupBox", "x170 y25 w160 h35", "Input")
 MainGui.Add("GroupBox", "x170 y65 w160 h170", "Reconnect")
 MainGui.Add("GroupBox", "x335 y25 w160 h165", "Character")
-MainGui.Add("GroupBox", "x335 y190 w160 h45", "Updates")
+MainGui.Add("GroupBox", "x335 y190 w160 h45", "About Nexa")
 MainGui.SetFont("s8 cDefault Norm", "Tahoma")
 
 ;gui settings
@@ -2951,11 +2956,9 @@ MainGui.Add("Text", "x370 y147 w110 +BackgroundTrans", "\____\___")
 MainGui.Add("Text", "x456 y152", "Mins")
 (GuiCtrl := MainGui.Add("CheckBox", "x345 y171 vDisableToolUse Disabled Checked" DisableToolUse, "Disable Tool Use")).Section := "Settings", GuiCtrl.OnEvent("Click", nm_saveConfig)
 
-;update settings
-MainGui.Add("Text", "x340 y210 w110 +BackgroundTrans", "Release Channel:")
-MainGui.Add("Text", "x443 yp w35 vReleaseChannel +BackgroundTrans +Center" , ReleaseChannel)
-MainGui.Add("Button", "xp-16 yp w12 h16 vRCLeft Disabled", "<").OnEvent("Click", nm_ReleaseChannel)
-MainGui.Add("Button", "xp+52 yp wp hp vRCRight Disabled", ">").OnEvent("Click", nm_ReleaseChannel)
+;about nexa
+MainGui.Add("Text", "x343 y203 w145 +BackgroundTrans", "Nexa Macro v" VersionID)
+MainGui.Add("Text", "x343 y217 w145 +BackgroundTrans", "Natro fork, GPL-3.0")
 SetLoadingProgress(30)
 
 ;COLLECT/Kill TAB
@@ -3550,7 +3553,7 @@ SetLoadingProgress(100)
 nm_LockTabs(0)
 nm_setStatus("Startup", "UI")
 TabCtrl.Focus()
-MainGui.Title := "Natro Macro"
+MainGui.Title := "Nexa Macro"
 MainGui["StartButton"].Enabled := 1
 MainGui["PauseButton"].Enabled := 1
 MainGui["StopButton"].Enabled := 1
@@ -3565,6 +3568,9 @@ try {
 }
 
 SetTimer Background, 2000
+; Nexa NxAI: hidden background trainer (looks at Roblox screenshots, trains and versions NxAI by itself)
+try NxAI_BgAutoStart()
+try SetTimer NxAI_BgUiTick, 5000
 if (A_Args.Has(1) && (A_Args[1] = 1)){
 	ForceStart := 1
 	SetTimer start, -1000
@@ -3578,8 +3584,12 @@ return
 ;buttons
 nm_StartButton(GuiCtrl, *){
 	MouseGetPos , , , &hCtrl, 2
-	if (hCtrl = GuiCtrl.Hwnd)
+	if (hCtrl = GuiCtrl.Hwnd) {
+		global NxAIGatherMode, NxAIKeepMode
+		NxAIGatherMode := 0 ; normal Start uses the Gather tab settings, not AI Gather mode
+		NxAIKeepMode := 0
 		SetTimer start, -50
+	}
 }
 nm_PauseButton(GuiCtrl, *){
 	MouseGetPos , , , &hCtrl, 2
@@ -3616,12 +3626,6 @@ nm_LockTabs(lock:=1){
 		MainGui["CurrentFieldDown"].Enabled := 0
 		try MainGui["SecretButton"].Enabled := 0
 
-		pBM := Gdip_BitmapConvertGray(bitmaps["discordgui"]), hBM := Gdip_CreateHBITMAPFromBitmap(pBM)
-		MainGui["ImageDiscordLink"].Value := "HBITMAP:*" hBM, MainGui["ImageDiscordLink"].OnEvent("Click", DiscordLink, 0)
-		Gdip_DisposeImage(pBM), DllCall("DeleteObject", "Ptr", hBM)
-
-		MainGui["ImageGitHubLink"].OnEvent("Click", GitHubRepoLink, 0)
-
 		c := "Lock"
 	}
 	else
@@ -3629,12 +3633,6 @@ nm_LockTabs(lock:=1){
 		MainGui["CurrentFieldUp"].Enabled := 1
 		MainGui["CurrentFieldDown"].Enabled := 1
 		try MainGui["SecretButton"].Enabled := 1
-
-		hBM := Gdip_CreateHBITMAPFromBitmap(bitmaps["discordgui"])
-		MainGui["ImageDiscordLink"].Value := "HBITMAP:*" hBM, MainGui["ImageDiscordLink"].OnEvent("Click", DiscordLink)
-		DllCall("DeleteObject", "Ptr", hBM)
-
-		MainGui["ImageGitHubLink"].OnEvent("Click", GitHubRepoLink)
 
 		c := "UnLock"
 	}
@@ -4289,8 +4287,8 @@ nm_TabSettingsLock(){
 	MainGui["CMRight"].Enabled := 0
 	MainGui["ConvertMins"].Enabled := 0
 	MainGui["DisableToolUse"].Enabled := 0
-	MainGui["AnnounceGuidingStar"].Enabled := 0
-	MainGui["HideErrors"].Enabled := 0
+	try MainGui["AnnounceGuidingStar"].Enabled := 0 ; Advanced tab only (BuffDetectReset=1)
+	try MainGui["HideErrors"].Enabled := 0
 	MainGui["NewWalk"].Enabled := 0
 	MainGui["HiveSlot"].Enabled := 0
 	MainGui["HiveBees"].Enabled := 0
@@ -4310,8 +4308,6 @@ nm_TabSettingsLock(){
 	MainGui["DetectedApplicationHelp"].Enabled := 0
 	MainGui["NewWalkHelp"].Enabled := 0
 	MainGui["ClaimMethodHelp"].Enabled := 0
-	MainGui["RCLeft"].Enabled := 0
-	MainGui["RCRight"].Enabled := 0
 }
 nm_TabSettingsUnLock(){
 	global
@@ -4333,8 +4329,8 @@ nm_TabSettingsUnLock(){
 	if (ConvertBalloon="every")
 		MainGui["ConvertMins"].Enabled := 1
 	MainGui["DisableToolUse"].Enabled := 1
-	MainGui["AnnounceGuidingStar"].Enabled := 1
-	MainGui["HideErrors"].Enabled := 1
+	try MainGui["AnnounceGuidingStar"].Enabled := 1 ; Advanced tab only (BuffDetectReset=1)
+	try MainGui["HideErrors"].Enabled := 1
 	MainGui["NewWalk"].Enabled := 1
 	MainGui["HiveSlot"].Enabled := 1
 	MainGui["HiveBees"].Enabled := 1
@@ -4354,8 +4350,6 @@ nm_TabSettingsUnLock(){
 	MainGui["DetectedApplicationHelp"].Enabled := 1
 	MainGui["NewWalkHelp"].Enabled := 1
 	MainGui["ClaimMethodHelp"].Enabled := 1
-	MainGui["RCLeft"].Enabled := 1
-	MainGui["RCRight"].Enabled := 1
 }
 nm_TabMiscLock(){
 	MainGui["BasicEggHatcherButton"].Enabled := 0
@@ -4368,8 +4362,8 @@ nm_TabMiscLock(){
 	MainGui["DebugLogGUI"].Enabled := 0
 	MainGui["AutoStartManagerGUI"].Enabled := 0
 	MainGui["NightAnnouncementGUI"].Enabled := 0
-	MainGui["ReportBugButton"].Enabled := 0
-	MainGui["MakeSuggestionButton"].Enabled := 0
+	MainGui["AboutNexaButton"].Enabled := 0
+	MainGui["QuickStartButton"].Enabled := 0
 	MainGui["AutoMutatorButton"].Enabled := 0
 }
 nm_TabMiscUnLock(){
@@ -4383,8 +4377,8 @@ nm_TabMiscUnLock(){
 	MainGui["DebugLogGUI"].Enabled := 1
 	MainGui["AutoStartManagerGUI"].Enabled := 1
 	MainGui["NightAnnouncementGUI"].Enabled := 1
-	MainGui["ReportBugButton"].Enabled := 1
-	MainGui["MakeSuggestionButton"].Enabled := 1
+	MainGui["AboutNexaButton"].Enabled := 1
+	MainGui["QuickStartButton"].Enabled := 1
 	MainGui["AutoMutatorButton"].Enabled := 1
 }
 
@@ -4551,9 +4545,16 @@ ValidateInt(&var, default := 0) => IsInteger(var) ? var : (var := default)
 ; GATHER TAB
 ; ------------------------
 nm_FieldSelect1(GuiCtrl?, *){
-	global FieldName1, CurrentFieldNum, CurrentField
+	global FieldName1, CurrentFieldNum, CurrentField, NxAIGatherMode
 	if IsSet(GuiCtrl) {
-		FieldName1 := MainGui["FieldName1"].Text
+		chosen := MainGui["FieldName1"].Text
+		if IsObject(GuiCtrl) {
+			; a manual field choice turns AI Gather mode off and puts the user's old slot 1 back first
+			try NxAI_AIRestoreSlot()
+			NxAIGatherMode := 0
+			MainGui["FieldName1"].Text := chosen
+		}
+		FieldName1 := chosen
 		nm_FieldDefaults(1)
 		IniWrite FieldName1, "settings\nm_config.ini", "Gather", "FieldName1"
 	}
@@ -4568,6 +4569,11 @@ nm_FieldSelect2(GuiCtrl?, *){
 	local hBM
 	if IsSet(GuiCtrl)
 		FieldName2 := MainGui["FieldName2"].Text
+	if IsSet(GuiCtrl) && IsObject(GuiCtrl) {
+		; changing any field slot turns AI Gather mode off and restores the user's slot 1
+		try NxAI_AIRestoreSlot()
+		NxAIGatherMode := 0
+	}
 	if(FieldName2!="none"){
 		MainGui["FieldName3"].Enabled := 1
 		MainGui["FieldPattern2"].Enabled := 1
@@ -4639,6 +4645,11 @@ nm_FieldSelect3(GuiCtrl?, *){
 	local hBM
 	if IsSet(GuiCtrl)
 		FieldName3 := MainGui["FieldName3"].Text
+	if IsSet(GuiCtrl) && IsObject(GuiCtrl) {
+		; changing any field slot turns AI Gather mode off and restores the user's slot 1
+		try NxAI_AIRestoreSlot()
+		NxAIGatherMode := 0
+	}
 	if(FieldName3!="none"){
 		MainGui["FieldPattern3"].Enabled := 1
 		MainGui["FieldPatternSize3UpDown"].Enabled := 1
@@ -6625,7 +6636,7 @@ nm_MPuffModeHelp(*){ ; disable auto harvest information for manual planters
 
 	To use this feature:
 	- Choose which slots to disable auto harvest for, depending on how many planters you wish to use for puffshrooms versus loot or nectar.
-	- If you have set up a Discord webhook and would like a ping and screenshot of the planter when full grown, select Planter Progress in Natro Status tab > Change Discord Settings.
+	- If you have set up a Discord webhook and would like a ping and screenshot of the planter when full grown, select Planter Progress in Nexa Status tab > Change Discord Settings.
 	- When ready, either:
 	 - harvest manually in game, clear the planter in the Planter Timers pop-up (F5), and move to next cycle by pressing + in the planter tab
 	 - or do nothing if the planter is smoking and you wish to keep holding it.
@@ -7554,7 +7565,7 @@ nm_WebhookGUI(*){
 		global
 		local v := %var%
 		IniWrite v, "settings\nm_config.ini", "Status", var
-		if WinExist("natro_macro.ahk ahk_class AutoHotkey")
+		if WinExist("nexa_macro.ahk ahk_class AutoHotkey")
 			PostMessage 0x5552, enum[var], v
 		if WinExist("Status.ahk ahk_class AutoHotkey")
 			PostMessage 0x5552, enum[var], v
@@ -7564,7 +7575,7 @@ nm_WebhookGUI(*){
 	{
 		global
 		IniWrite %var%, "settings\nm_config.ini", "Status", var
-		if WinExist("natro_macro.ahk ahk_class AutoHotkey")
+		if WinExist("nexa_macro.ahk ahk_class AutoHotkey")
 			PostMessage 0x5553, str_enum[var], 7
 		if WinExist("Status.ahk ahk_class AutoHotkey")
 			PostMessage 0x5553, str_enum[var], 7
@@ -7717,7 +7728,7 @@ nm_HideErrorsWarn(GuiCtrl, *){
 nm_ResetConfig(*){
 	if (MsgBox("
 	(
-	Are you sure you want to reset ALL Natro settings?
+	Are you sure you want to reset ALL Nexa settings?
 	This will set all settings (Gather, Planters, Boost, Quests, etc.) to the default AND reset all timers (Collect/Kill, Planters, etc.), as if you freshly started the macro.
 
 	If you want to proceed, click 'Yes'. Backup your 'settings' folder if you're unsure.
@@ -8089,7 +8100,7 @@ nm_DetectedApplicationHelp(*){ ; detected application information
 	If you have multiple Roblox versions installed (including bootstrappers such as Bloxstrap), these are added to the 'roblox' link type.
 
 	IMPORTANT:
-	Natro Macro currently does not support UWP Roblox due to a recent update!
+	Nexa Macro currently does not support UWP Roblox due to a recent update!
 	)", "Detected Application", 0x40000
 }
 nm_FPSUnlockerHelp(*) {
@@ -8757,7 +8768,7 @@ nm_HotkeyGUI(*){
 	HotkeyGui.SetFont("s8 cDefault Bold", "Tahoma")
 	HotkeyGui.Add("GroupBox", "x5 yp+22 w190 h34", "Settings")
 	HotkeyGui.SetFont("Norm")
-	(GuiCtrl := HotkeyGui.Add("CheckBox", "x10 yp+16 vShowOnPause Checked" ShowOnPause, "Show Natro on Pause")).Section := "Settings", GuiCtrl.OnEvent("Click", nm_saveConfig)
+	(GuiCtrl := HotkeyGui.Add("CheckBox", "x10 yp+16 vShowOnPause Checked" ShowOnPause, "Show Nexa on Pause")).Section := "Settings", GuiCtrl.OnEvent("Click", nm_saveConfig)
 
 	HotkeyGui.Show("w190 h190")
 }
@@ -8858,16 +8869,16 @@ nm_AutoStartManager(*){
 	if A_IsAdmin
 		MsgBox "
 		(
-		Natro Macro has been run as administrator!
-		Auto-Start Manager can only launch Natro Macro on logon without admin privileges.
+		Nexa Macro has been run as administrator!
+		Auto-Start Manager can only launch Nexa Macro on logon without admin privileges.
 
-		If you need to run Natro Macro as admin, either:
-		- fix the reason why admin is required (reinstall Roblox unelevated, move Natro Macro folder)
+		If you need to run Nexa Macro as admin, either:
+		- fix the reason why admin is required (reinstall Roblox unelevated, move Nexa Macro folder)
 		- manually set up a Scheduled Task in Task Scheduler with 'Run with highest privileges' checked
 		- disable UAC (not recommended at all!)
 		)", "Auto-Start Manager", 0x40030 " T120 Owner" MainGui.Hwnd
 
-	if !(task := RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NatroMacro", ""))
+	if !(task := RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NexaMacro", ""))
 		validScript := 0, autostart := 0, delay := "None", status := 1
 	else
 	{
@@ -8897,11 +8908,11 @@ nm_AutoStartManager(*){
 	CenterText(ASMGui["StatusLabel"], ASMGui["StatusVal"], ASMGui["StatusLabel"])
 	ASMGui.SetFont("s9 cDefault Bold", "Tahoma")
 	ASMGui.Add("Text", "x0 y24 w" w " h36 vStatusText +Center c" ((status > 0) ? "Red" : "Green")
-		, ((status = 0) ? "Natro Macro will automatically start on user login using the settings below:"
-		: (status = 1) ? "No Natro Macro auto-start found!`nUse the 'Add' button below."
+		, ((status = 0) ? "Nexa Macro will automatically start on user login using the settings below:"
+		: (status = 1) ? "No Nexa Macro auto-start found!`nUse the 'Add' button below."
 		: "Your auto-start needs updating!`nUse 'Add' to create a new auto-start."))
 
-	ASMGui.Add("Text", "x0 yp+34 vNTLabel", "Natro Macro Path: ")
+	ASMGui.Add("Text", "x0 yp+34 vNTLabel", "Nexa Macro Path: ")
 	ASMGui.Add("Text", "x0 yp vNTVal c" ((validScript) ? "Green" : "Red"), (status = 1) ? "None" : (validScript) ? "Valid" : "Invalid")
 	CenterText(ASMGui["NTLabel"], ASMGui["NTVal"], ASMGui["StatusText"])
 	ASMGui.Add("Text", "x0 yp+16 vASLabel", "Start Macro On Run: ")
@@ -8930,8 +8941,8 @@ AddButton(*)
 	global
 	local task, autostart, secs
 
-	if (task := RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NatroMacro", ""))
-		if (MsgBox("Are you sure?`nThis will overwrite the existing Natro Macro auto-start!", "Overwrite Existing Entry", 0x40024 " T30 Owner" ASMGui.Hwnd) != "Yes")
+	if (task := RegRead("HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NexaMacro", ""))
+		if (MsgBox("Are you sure?`nThis will overwrite the existing Nexa Macro auto-start!", "Overwrite Existing Entry", 0x40024 " T30 Owner" ASMGui.Hwnd) != "Yes")
 			return
 
 	autostart := ASMGui["AutoStartCheck"].Value
@@ -8941,12 +8952,12 @@ AddButton(*)
 		. ((autostart = 1) ?  ' "1"' : ' ""')		; autostart parameter
 		. ' ""'										; existing heartbeat PID
 		. ((secs > 0) ?  ' "' secs '"' : ' ""')		; delay before run (.bat)
-		, "REG_SZ", "HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NatroMacro"
+		, "REG_SZ", "HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NexaMacro"
 
 	ASMGui["Delay"].Text := "Delay Duration: " ((secs > 0) ? hmsFromSeconds(secs) : "None")
 	ASMGui["StatusVal"].SetFont("cGreen", "Tahoma"), ASMGui["StatusVal"].Text := "Active"
 	CenterText(ASMGui["StatusLabel"], ASMGui["StatusVal"], ASMGui["StatusLabel"])
-	ASMGui["StatusText"].SetFont("cGreen"), ASMGui["StatusText"].Text := "Natro Macro will automatically start on user login using the settings below:"
+	ASMGui["StatusText"].SetFont("cGreen"), ASMGui["StatusText"].Text := "Nexa Macro will automatically start on user login using the settings below:"
 	ASMGui["NTVal"].SetFont("cGreen"), ASMGui["NTVal"].Text := "Valid"
 	CenterText(ASMGui["NTLabel"], ASMGui["NTVal"], ASMGui["StatusText"])
 	ASMGui["ASVal"].SetFont((autostart = 1) ? "cGreen" : "cRed"), ASMGui["ASVal"].Text := (autostart = 1) ? "Enabled" : "Disabled"
@@ -8956,7 +8967,7 @@ RemoveButton(*)
 {
 	global
 
-	try RegDelete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NatroMacro"
+	try RegDelete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "NexaMacro"
 	catch
 	{
 		; show msgbox
@@ -8966,7 +8977,7 @@ RemoveButton(*)
 		ASMGui["Delay"].Text := "Delay Duration: None"
 		ASMGui["StatusVal"].SetFont("cRed", "Tahoma"), ASMGui["StatusVal"].Text := "Inactive"
 		CenterText(ASMGui["StatusLabel"], ASMGui["StatusVal"], ASMGui["StatusLabel"])
-		ASMGui["StatusText"].SetFont("cRed"), ASMGui["StatusText"].Text := "No Natro Macro auto-start found!`nUse the 'Add' button below."
+		ASMGui["StatusText"].SetFont("cRed"), ASMGui["StatusText"].Text := "No Nexa Macro auto-start found!`nUse the 'Add' button below."
 		ASMGui["NTVal"].SetFont("cRed"), ASMGui["NTVal"].Text := "None"
 		CenterText(ASMGui["NTLabel"], ASMGui["NTVal"], ASMGui["StatusText"])
 		ASMGui["ASVal"].SetFont("cRed"), ASMGui["ASVal"].Text := "None"
@@ -9078,11 +9089,76 @@ nm_NightAnnouncementHelp(*){
 	This is the channel where messages will be sent and people with access to the channel will be informed that it is nighttime in your server.
 	)", "Announce Night Detection", 0x40000
 }
-nm_ReportBugButton(*){
-	Run "https://github.com/NatroTeam/NatroMacro/issues/new?assignees=&labels=bug%2Cneeds+triage&projects=&template=bug.yml"
+nm_AboutNexa(*){
+	global VersionID
+	MsgBox "Nexa Macro v" VersionID "`n`nA modern Bee Swarm Simulator macro for Windows.`nNexa Macro is a modified fork of Natro Macro by Natro Team`n(https://github.com/NatroTeam/NatroMacro).`nLicensed under the GNU GPL v3.0. The source is included in this folder.`n`nNew in this build: community bug fixes, Nexa Vision (AI screen reading), virtual desktop mode and a setup check.`n`nTheme: Nexa - deep graphite with azure and cyan accents.", "About Nexa Macro", 0x40040
 }
-nm_MakeSuggestionButton(*){
-	Run "https://github.com/NatroTeam/NatroMacro/issues/new?assignees=&labels=suggestion%2Cneeds+triage&projects=&template=suggestion.yml"
+
+nm_QuickStartGuide(*){
+	MsgBox "
+	(
+	QUICK START
+	1. Open Roblox and join Bee Swarm Simulator.
+	2. Use these Roblox settings: Graphics Quality LOWEST, Text Size LOWEST,
+	   Classic camera, Keyboard movement, Shift Lock OFF.
+	3. Pick your fields in the Gather tab and choose a pattern for each field.
+	4. Press F1 to start. Press F2 to pause. Press F3 to stop and reload.
+	5. Watch the Status tab for logs and stats.
+	6. More options are in Collect/Kill, Boost, Quests and Planters.
+	7. The Nexa tab has AI screen reading, virtual desktop mode and a setup check.
+	)", "Nexa Macro Quick Start", 0x40040
+}
+; ---------- NEXA TAB: SETUP CHECK AND VIRTUAL DESKTOP ----------
+nm_HealthCheck(*) {
+	global VersionID, windowX, windowY, windowWidth, windowHeight
+	result := "Nexa Macro v" VersionID " - Setup Check`n`n"
+	scale := Round(A_ScreenDPI / 96 * 100)
+	result .= "Screen: " A_ScreenWidth "x" A_ScreenHeight " (" scale "%)" ((A_ScreenDPI != 96) ? "  <-- set Windows display scale to 100%" : " (OK)") "`n"
+	result .= "Touchscreen: " (nm_HasTouchScreen() ? "Yes  <-- disable 'HID-compliant touch screen' in Device Manager" : "No (OK)") "`n"
+	hwnd := GetRobloxHWND()
+	if hwnd {
+		GetRobloxClientPos(hwnd)
+		result .= "Roblox window: " windowWidth "x" windowHeight " at " windowX "," windowY " (OK)`n"
+		fail := 0
+		offset := GetYOffset(hwnd, &fail)
+		if fail
+			result .= "GUI offset: NOT DETECTED  <-- set Roblox graphics to Manual level 1, set the game language to English, and check that nothing covers the top of the Roblox window`n"
+		else
+			result .= "GUI offset: " offset " px (OK)`n"
+	} else {
+		result .= "Roblox window: not found  <-- open Roblox and join Bee Swarm Simulator`n"
+	}
+	result .= "AI vision (Windows OCR): " (nm_VisionInit() ? "Ready (OK)" : "Not available  <-- add a language pack in Windows Settings > Time & language > Language & region") "`n"
+	MsgBox result, "Nexa Setup Check", 0x40040
+}
+nm_DesktopMoveClick(*) {
+	global MainGui
+	hwnds := []
+	if (hwnd := GetRobloxHWND())
+		hwnds.Push(hwnd)
+	hwnds.Push(MainGui.Hwnd)
+	MsgBox "Nexa will create a new virtual desktop (Win+Ctrl+D), move Roblox and Nexa Macro to it, and bring you back to this desktop.`n`nSwitch to the new desktop with Win+Ctrl+Right.`n`nNote: Roblox only gets keyboard and mouse input on the desktop where it is shown, so farming stops while you use another desktop. For farming while you use the PC, use a second PC or a virtual machine.", "Virtual Desktop", 0x40040
+	res := nm_DesktopMoveToNew(hwnds)
+	if res.ok {
+		IniWrite res.origin, "settings\nm_config.ini", "Nexa", "DesktopOriginGuid"
+		nm_setStatus("Desktop", "Moved Roblox and Nexa to a new desktop (switch with Win+Ctrl+Right)")
+	} else {
+		MsgBox res.error, "Virtual Desktop", 0x40030
+	}
+}
+nm_DesktopBackClick(*) {
+	global MainGui
+	origin := ""
+	try origin := IniRead("settings\nm_config.ini", "Nexa", "DesktopOriginGuid", "")
+	hwnds := []
+	if (hwnd := GetRobloxHWND())
+		hwnds.Push(hwnd)
+	hwnds.Push(MainGui.Hwnd)
+	res := nm_DesktopBringBack(hwnds, origin)
+	if res.ok
+		nm_setStatus("Desktop", "Windows moved back to your main desktop")
+	else
+		MsgBox res.error, "Virtual Desktop", 0x40030
 }
 blc_mutations(*) {
 	global
@@ -11024,7 +11100,7 @@ nm_ContributorsImage(page:=1, contributors:=""){
 		Gdip_SetSmoothingMode(G, 2)
 		Gdip_SetInterpolationMode(G, 7)
 
-		pBrush := Gdip_BrushCreateSolid(0xff202020)
+		pBrush := Gdip_BrushCreateSolid(0xff141a2e)
 		Gdip_FillRoundedRectangle(G, pBrush, 0, 0, 242, 210, 5)
 		Gdip_DeleteBrush(pBrush)
 
@@ -11117,7 +11193,7 @@ nm_ContributorsImage(page:=1, contributors:=""){
 				Gdip_SetSmoothingMode(G, 2)
 				Gdip_SetInterpolationMode(G, 7)
 
-				pBrush := Gdip_BrushCreateSolid(0xff202020)
+				pBrush := Gdip_BrushCreateSolid(0xff141a2e)
 				Gdip_FillRoundedRectangle(G, pBrush, 0, 0, 242, 210, 5)
 				Gdip_DeleteBrush(pBrush)
 			}
@@ -11538,7 +11614,7 @@ nm_priorityListGui(*) {
 	UpdateInt(name, value)
 	{
 		IniWrite value, "settings\nm_config.ini", "settings", name
-		if WinExist("natro_macro.ahk ahk_class AutoHotkey")
+		if WinExist("nexa_macro.ahk ahk_class AutoHotkey")
 			PostMessage 0x5552, 366, value
 		if WinExist("Status.ahk ahk_class AutoHotkey")
 			PostMessage 0x5552, 366, value
@@ -11641,7 +11717,7 @@ nm_copyDebugLog(param:="", *) {
 		return 
 		(
 			point("AHK Version", A_AhkVersion (A_AhkPath = A_WorkingDir '\submacros\AutoHotkey32.exe' ? ' (built-in)' : ' (installed)'))
-			point("Natro Version", VersionID ((VerCompare(VersionID, LatestVer) < 0) ? ' (outdated)' : ''))	
+			point("Nexa Version", VersionID " (fork of Natro Macro)")
 			point("Installation Path", path(StrReplace(A_WorkingDir, EnvGet("USERPROFILE"), '%USERPROFILE%')))
 		)
 	}
@@ -11669,10 +11745,9 @@ nm_copyDebugLog(param:="", *) {
 			checkProblem((robloxtype = RobloxTypes.Bootstrapper), 'Using custom bootstrapper (e.g. Bloxstrap), check config')
 			checkProblem((A_ScreenHeight <= 600) || (A_ScreenWidth <= 1300), 'Low screen resolution')
 			checkProblem((offsetfail ?? 0), 'Recent y-offset fail')
-			checkProblem((VerCompare(VersionID, LatestVer) < 0), 'Outdated Natro Macro version')
-			checkProblem((InStr(EnvGet("SESSIONNAME"), "RDP") && remoteDesktopMinimize != 2), 'Minimizing remote desktop connection will cause Natro Macro to break')
-			checkProblem(((DllCall("GetSystemMetrics", "int", 94)) & 0x40 && DllCall("GetSystemMetrics", "int", 95) >= 2), 'Touchscreen is enabled')
-			checkProblem((robloxtype = RobloxTypes.UWP), 'Using UWP Roblox, it is currently unsupported for this Natro Macro version')
+			checkProblem((InStr(EnvGet("SESSIONNAME"), "RDP") && remoteDesktopMinimize != 2), 'Minimizing remote desktop connection will cause Nexa Macro to break')
+			checkProblem(nm_HasTouchScreen(), 'Touchscreen is enabled')
+			checkProblem((robloxtype = RobloxTypes.UWP), 'Using UWP Roblox, it is currently unsupported for this Nexa Macro version')
 			checkProblem((HideErrors = 0), 'Error hiding is disabled')
 
 			(problems = 0 ? '`n<None>' : '`n`n> Total: ' problems)
@@ -11811,13 +11886,13 @@ nm_BeesmasInterrupt() {
 	return ((beesmasActive = 1) && (BeesmasGatherInterruptCheck = 1)
 		&& ((StockingsCheck && (now-LastStockings)>3600)
 		|| (FeastCheck && (now-LastFeast)>5400)
-		|| (RBPDelevelCheck && (now-LastRBPDelevel)>10800)
+		|| (RBPDelevelCheck && MoveMethod != "Walk" && now - LastRBPDelevel > 10800)
 		|| (GingerbreadCheck && (now-LastGingerbread)>7200)
 		|| (SnowMachineCheck && (now-LastSnowMachine)>7200)
 		|| (CandlesCheck && (now-LastCandles)>14400)
 		|| (SamovarCheck && (now-LastSamovar)>21600)
 		|| (LidArtCheck && (now-LastLidArt)>28800)
-		|| (GummyBeaconCheck && (now-LastGummyBeacon)>28800)
+		|| (GummyBeaconCheck && MoveMethod != "Walk" && now - LastGummyBeacon > 28800)
 		|| (WinterMemoryMatchCheck && (now-LastWinterMemoryMatch)>14400))
 	)
 }
@@ -11834,20 +11909,20 @@ nm_BugrunInterrupt() {
 			|| (RileyQuestCheck && RileyQuestGatherInterruptCheck && RileyAll)
 			|| (BuckoQuestCheck && BuckoQuestGatherInterruptCheck && BuckoRhinoBeetles))
 			&& ((now-LastBugrunRhinoBeetles)>floor(330*multiplier)))
-		|| (((BugrunInterruptCheck && BugrunSpiderCheck)
+		|| (HiveBees >= 5 && ((BugrunInterruptCheck && BugrunSpiderCheck)
 			|| (PolarQuestCheck && PolarQuestGatherInterruptCheck && QuestSpider)
 			|| (RileyQuestCheck && RileyQuestGatherInterruptCheck && RileyAll))
 			&& ((now-LastBugrunSpider)>floor(1830*multiplier)))
-		|| (((BugrunInterruptCheck && BugrunMantisCheck)
+		|| (HiveBees >= 10 && ((BugrunInterruptCheck && BugrunMantisCheck)
 			|| (PolarQuestCheck && PolarQuestGatherInterruptCheck && QuestMantis)
 			|| (RileyQuestCheck && RileyQuestGatherInterruptCheck && RileyAll)
 			|| (BuckoQuestCheck && BuckoQuestGatherInterruptCheck && BuckoMantis))
 			&& ((now-LastBugrunMantis)>floor(1230*multiplier)))
-		|| (((BugrunInterruptCheck && BugrunScorpionsCheck)
+		|| (HiveBees >= 15 && ((BugrunInterruptCheck && BugrunScorpionsCheck)
 			|| (PolarQuestCheck && PolarQuestGatherInterruptCheck && QuestScorpions)
 			|| (RileyQuestCheck && RileyQuestGatherInterruptCheck && (RileyScorpions || RileyAll)))
 			&& ((now-LastBugrunScorpions)>floor(1230*multiplier)))
-		|| (((BugrunInterruptCheck && BugrunWerewolfCheck)
+		|| (HiveBees >= 15 && ((BugrunInterruptCheck && BugrunWerewolfCheck)
 			|| (PolarQuestCheck && PolarQuestGatherInterruptCheck && QuestWerewolf)
 			|| (RileyQuestCheck && RileyQuestGatherInterruptCheck && RileyAll))
 			&& ((now-LastBugrunWerewolf)>floor(3600*multiplier))))
@@ -12352,10 +12427,20 @@ nm_Reset(checkAll := 1, wait := 2000, convert := 1, force := 0)
 		; 		break
 		; }
 		
-		if nm_ConfirmAtHive() || nm_HiveCameraDirection() > 0
+		if nm_HiveCameraDirection() > 0 || nm_ConfirmAtHive()
 		{
 			HiveConfirmed := 1
 			break
+		}
+
+		;Nexa Vision: when resets repeat, read the screen and click a Reconnect button if a disconnect dialog is shown
+		if (Mod(A_Index, 3) = 0) {
+			try {
+				if nm_VisionStuckRecovery() {
+					Sleep 1500
+					continue
+				}
+			}
 		}
 
 		; Dully's Hivecheck for if we spawn at baseplate
@@ -12372,6 +12457,8 @@ nm_Reset(checkAll := 1, wait := 2000, convert := 1, force := 0)
 			KeyWait "F14", "T20 L"
 			nm_endWalk()
 			sleep 500
+			if nm_ConfirmAtHive() ; without this nm_convert skips the hive
+				HiveConfirmed := 1
 			break
 		} 
 	}
@@ -12472,13 +12559,20 @@ nm_HealthBar()
     return grey > 20
 }
 nm_ConfirmAtHive(){
+	;Nexa: also checks the "collect pollen" prompt and falls back to AI vision (Windows OCR) when the bitmaps miss
+	offsetY := GetYOffset()
 	pBMScreen := Gdip_BitmapFromScreen(windowX+windowWidth//2-200 "|" windowY+offsetY "|400|125")
-	if ((Gdip_ImageSearch(pBMScreen, bitmaps["makehoney"], , , , , , 2, , 2) = 1) || (Gdip_ImageSearch(pBMScreen, bitmaps["colhey"], , , , , , 2, , 2) = 1)){
-		Gdip_DisposeImage(pBMScreen)
-		return 1
+	confirmed := 0
+	for key in ["makehoney", "colhey", "collectpollen"] {
+		if (Gdip_ImageSearch(pBMScreen, bitmaps[key], , , , , , 2, , 2) = 1) {
+			confirmed := 1
+			break
+		}
 	}
+	if !confirmed
+		confirmed := nm_VisionConfirmHive(pBMScreen)
 	Gdip_DisposeImage(pBMScreen)
-	return 0
+	return confirmed
 }
 nm_DetectSpawn() { ; some of the code was from hive check, repurposing it here since it seems to reliably detect hive slots even when the stuff is really bad
     ActivateRoblox()
@@ -13544,6 +13638,7 @@ nm_GlueDis(){
 
 			;locate gumdrops
 			if ((gumdropPos := nm_InventorySearch("gumdrops")) = 0) { ;~ new function
+				nm_endWalk()
 				nm_OpenMenu()
 				continue
 			}
@@ -15234,6 +15329,7 @@ nm_Bugrun(){
 						}
 						if(youDied)
 							break
+						Sleep 1000
 					}
 					sendinput "{" RotDown " 4}" ((r = 1) ? "{" RotRight " 2}" : "")
 					Sleep 500
@@ -15355,6 +15451,7 @@ nm_Bugrun(){
 							}
 							if(youDied)
 								break
+							Sleep 1000
 						}
 						sendinput "{" RotDown " 4}" ((r = 1) ? "{" RotRight " 2}" : "")
 						Sleep 500
@@ -15465,6 +15562,7 @@ nm_Bugrun(){
 						}
 						if(youDied)
 							break
+						Sleep 1000
 					}
 					sendinput "{" RotDown " 4}" ((r = 1) ? "{" RotRight " 2}" : "")
 					Sleep 500
@@ -15562,6 +15660,7 @@ nm_Bugrun(){
 						}
 						if(youDied)
 							break
+						Sleep 1000
 					}
 					SendInput "{" RotDown " 4}"
 					click "up"
@@ -15684,6 +15783,7 @@ nm_Bugrun(){
 						}
 						if(youDied)
 							break
+						Sleep 1000
 					}
 					sendinput "{" RotDown " 4}" ((r = 1) ? "{" RotRight " 2}" : "")
 					Sleep 500
@@ -15776,6 +15876,7 @@ nm_Bugrun(){
 							}
 							if(youDied)
 								break
+							Sleep 1000
 						}
 						sendinput "{" RotDown " 4}" ((r = 1) ? "{" RotRight " 2}" : "")
 						Sleep 500
@@ -15828,7 +15929,7 @@ nm_Bugrun(){
 		if(HiveBees>=10) {
 			;pineapple
 			BugRunField:="pineapple"
-			if((BugrunRhinoBeetlesCheck || QuestRhinoBeetles || BuckoRhinoBeetles || RileyAll) && MoveMethod="walk") {
+			if((BugrunRhinoBeetlesCheck || QuestRhinoBeetles || BuckoRhinoBeetles || RileyAll) && (nowUnix()-LastBugrunRhinoBeetles)>floor(330*(1-(MonsterRespawnTime?MonsterRespawnTime:0)*0.01)) && MoveMethod="walk") {
 				success:=0
 				bypass:=1
 				;walk from bamboo to pineapple
@@ -15928,7 +16029,7 @@ nm_Bugrun(){
 						}
 						if(youDied)
 							break
-						Sleep 250
+						Sleep 1000
 					}
 					sendinput "{" RotDown " 4}" ((r = 1) ? "{" RotRight " 2}" : "")
 					Sleep 500
@@ -16189,6 +16290,7 @@ nm_Bugrun(){
 							}
 							if(youDied)
 								break
+							Sleep 1000
 						}
 						sendinput "{" RotDown " 4}" ((r = 1) ? "{" RotRight " 2}" : "")
 						Sleep 500
@@ -16637,7 +16739,7 @@ nm_Bugrun(){
 				}
 				if(!found) { ;No King Beetle here...try again in 2 hours
 					if(A_Index=2){
-						LastKingBeetle:=nowUnix()-floor(79200*(1-(MonsterRespawnTime?MonsterRespawnTime:0)*0.01))+7200
+						LastKingBeetle:=nowUnix()-floor(86400*(1-(MonsterRespawnTime?MonsterRespawnTime:0)*0.01))+7200
 						IniWrite LastKingBeetle, "settings\nm_config.ini", "Collect", "LastKingBeetle"
 					}
 					continue
@@ -16816,8 +16918,11 @@ nm_Bugrun(){
 							if(Mod(A_Index, 20) = 0){
 								if (disconnectCheck())
 									break
-								if nm_MondoInterrupt()
-									break
+								if nm_MondoInterrupt() {
+									nm_endWalk()
+									Click "Up"
+									return
+								}
 							}
 							if(youDied)
 								break 2
@@ -16845,7 +16950,9 @@ nm_Bugrun(){
 						{
 							nm_setStatus("Time Limit", "Stump Snail")
 							LastStumpSnail:=nowUnix()-floor(345600*(1-(MonsterRespawnTime?MonsterRespawnTime:0)*0.01))+1800
-							break
+							IniWrite LastStumpSnail, "settings\nm_config.ini", "Collect", "LastStumpSnail"
+							nm_endWalk()
+							break 2
 						}
 						if (LastUpdate > 60000)
 						{
@@ -16862,6 +16969,7 @@ nm_Bugrun(){
 					LastStumpSnail:=nowUnix()-floor(345600*(1-(MonsterRespawnTime?MonsterRespawnTime:0)*0.01))+7200
 					IniWrite LastStumpSnail, "settings\nm_config.ini", "Collect", "LastStumpSnail"
 					nm_setStatus("Missing", "Stump Snail")
+					break
 				}
 
 				;loot
@@ -17109,7 +17217,8 @@ nm_Bugrun(){
 						{
 							nm_setStatus("Time Limit", "Commando Chick")
 							LastCommando:=nowUnix()-floor(1800*(1-(MonsterRespawnTime?MonsterRespawnTime:0)*0.01))+1800
-							Break
+							IniWrite LastCommando, "settings\nm_config.ini", "Collect", "LastCommando"
+							break 2
 						}
 						if (LastUpdate > 60000)
 						{
@@ -17148,6 +17257,7 @@ nm_Bugrun(){
 					LastCommando:=nowUnix()
 					IniWrite LastCommando, "settings\nm_config.ini", "Collect", "LastCommando"
 					nm_setStatus("Missing", "Commando Chick")
+					break
 				}
 
 				;loot
@@ -17294,6 +17404,7 @@ nm_Bugrun(){
 					LastCocoCrab:=nowUnix()-floor(129600*(1-(MonsterRespawnTime?MonsterRespawnTime:0)*0.01))+7200
 					IniWrite LastCocoCrab, "settings\nm_config.ini", "Collect", "LastCocoCrab"
 					nm_setStatus("Missing", "Coco Crab")
+					break
 				}
 
 				;loot
@@ -17750,6 +17861,18 @@ nm_GoGather(){
 				}
 			}
 		}
+		; Nexa NxAI: AI Gather picks the best field for your hive again before every gather
+		if (fieldOverrideReason = "None" && NxAI_AIGatherOn() && NxAI_Enabled()) {
+			try {
+				aiRes := NxAI_GatherPickField(1)
+				if (IsObject(aiRes) && aiRes.HasOwnProp("field") && aiRes.field != "") {
+					if (aiRes.field != FieldName1)
+						NxAI_AISetField(aiRes.field)
+					else
+						CurrentFieldNum := 1
+				}
+			}
+		}
 		FieldName:=FieldName%CurrentFieldNum%
 		FieldPattern:=FieldPattern%CurrentFieldNum%
 		FieldPatternSize:=FieldPatternSize%CurrentFieldNum%
@@ -17766,12 +17889,33 @@ nm_GoGather(){
 		FieldRotateTimes:=FieldRotateTimes%CurrentFieldNum%
 		FieldDriftCheck:=FieldDriftCheck%CurrentFieldNum%
 	}
+	; Nexa NxAI: see the whole field and adapt the gather settings to it (NxAI Field View)
+	if (fieldOverrideReason = "None" && NxAI_Enabled() && (NxAI_Get("FieldView", "1") != 0 || NxAI_AIGatherOn())) {
+		nxPlan := ""
+		try nxPlan := NxAI_FieldPlan(FieldName)
+		if IsObject(nxPlan) {
+			try nm_NxAIApplyPlan(nxPlan, FieldName)
+		} else {
+			NxSweepLen := 0, NxSweepStep := 0
+		}
+	} else if (fieldOverrideReason = "None") {
+		; no NxAI plan this run: do not let an old plan length drive a manual NxAI-Sweep
+		NxSweepLen := 0, NxSweepStep := 0
+	}
 	nm_updateAction("Gather")
+	try NxAI_TokenDudReset() ; new gather: forget old failed token spots
 	;close all menus
 	nm_OpenMenu()
 	;reset
 	if(fieldOverrideReason="None" || fieldOverrideReason="Boost") {
-		nm_Reset(1)
+		; Nexa NxAI: when NxAI walks back to the hive with the bag full, do not reset the
+		; character again when it is already at the hive. Just convert and walk to the field.
+		if (fieldOverrideReason="None" && NxAI_WalkReturnOn() && NxAI_AtHive()) {
+			HiveConfirmed := 1
+			nm_setShiftLock(0)
+			nm_convert()
+		} else
+			nm_Reset(1)
 		;check if gathering field is boosted
 		blueBoosterFields:=["Pine Tree", "Bamboo", "Blue Flower", "Stump"]
 		redBoosterFields:=["Rose", "Strawberry", "Mushroom", "Pepper"]
@@ -17933,6 +18077,15 @@ nm_GoGather(){
 					break
 				}
 			}
+			;NxAI: look for wild tokens to auto-collect (cooldown is checked inside NxAI_TokenTick)
+			if (Mod(A_Index, 20) = 1) {
+				nxTok := 0
+				try nxTok := NxAI_TokenTick()
+				if IsObject(nxTok) {
+					interruptReason := "NxAI Token"
+					break
+				}
+			}
 			if (Mod(A_Index, 20) = 1) { ; every 1s
 				;full backpack
 				if (BackpackPercentFiltered>=(FieldUntilPack-2)) {
@@ -17995,11 +18148,6 @@ nm_GoGather(){
 					continue
 				;Manual planter gather interrupt
 				if ((fieldOverrideReason="Manual Planter") && (PlanterMode = 1) && (MPlanterGatherA)) {
-					;update current field planter progress every 2 minutes during planter gather
-					If ((nowUnix()-MPlanterGatherDetectionTime)>120) {
-						nm_PlanterTimeUpdate(FieldName, 0)
-						MPlanterGatherDetectionTime := nowUnix()
-					}
 					;interrupt if
 					if (((nowUnix() >= PlanterHarvestTime1) && (eligible.Has(1))) || ((nowUnix() >= PlanterHarvestTime2) && (eligible.Has(2))) || ((nowUnix() >= PlanterHarvestTime3) && (eligible.Has(3)))) {
 						interruptReason := "Planter Harvest"
@@ -18024,12 +18172,27 @@ nm_GoGather(){
 
 		Click "Up"
 		if interruptReason {
+			if (interruptReason = "NxAI Token") {
+				; Nexa NxAI: pause the walk pattern (F16), walk to the token, resume the pattern
+				Send "{F16}"
+				Sleep 80
+				try NxAI_CollectTokens(12000, 0, FieldName)
+				Send "{F16}"
+				interruptReason := ""
+				continue
+			}
 			bypass := (interruptReason ~= "i)Disconnect|You Died!|Night|Inactive Honey")
 			if (!bypass && InStr(patterns[FieldPattern], ";@NoInterrupt"))
 				KeyWait "F14", "T180 L"
 			break
 		}
 		(FDCEnabled) && nm_fieldDriftCompensation()
+		;update current field planter progress every 2 minutes during planter gather
+		;done between pattern cycles: the check turns and zooms the camera, which pushes a running pattern off course
+		if ((fieldOverrideReason="Manual Planter") && (PlanterMode = 1) && (MPlanterGatherA) && ((nowUnix()-MPlanterGatherDetectionTime)>120) && !nm_GatherBoostInterrupt()) {
+			nm_PlanterTimeUpdate(FieldName, 0)
+			MPlanterGatherDetectionTime := nowUnix()
+		}
 	}
 	nm_endWalk()
 
@@ -18092,6 +18255,144 @@ nm_GoGather(){
 		}
 	}
 }
+; Nexa NxAI: repair old first-run Gather defaults that made the pattern run in a tiny square
+nm_RepairFieldDefaultsOnLoad()
+{
+	global FieldDefault
+	global FieldName1, FieldName2, FieldName3
+		, FieldPattern1, FieldPattern2, FieldPattern3
+		, FieldPatternSize1, FieldPatternSize2, FieldPatternSize3
+		, FieldPatternReps1, FieldPatternReps2, FieldPatternReps3
+		, FieldPatternShift1, FieldPatternShift2, FieldPatternShift3
+		, FieldPatternInvertFB1, FieldPatternInvertFB2, FieldPatternInvertFB3
+		, FieldPatternInvertLR1, FieldPatternInvertLR2, FieldPatternInvertLR3
+		, FieldUntilMins1, FieldUntilMins2, FieldUntilMins3
+		, FieldUntilPack1, FieldUntilPack2, FieldUntilPack3
+		, FieldReturnType1, FieldReturnType2, FieldReturnType3
+		, FieldSprinklerLoc1, FieldSprinklerLoc2, FieldSprinklerLoc3
+		, FieldSprinklerDist1, FieldSprinklerDist2, FieldSprinklerDist3
+		, FieldRotateDirection1, FieldRotateDirection2, FieldRotateDirection3
+		, FieldRotateTimes1, FieldRotateTimes2, FieldRotateTimes3
+		, FieldDriftCheck1, FieldDriftCheck2, FieldDriftCheck3
+	if !IsObject(FieldDefault)
+		return 0
+	repaired := 0
+	loop 3 {
+		i := A_Index, fn := FieldName%i%
+		if (fn = "" || fn = "None")
+			continue
+		cur := Map("pattern", FieldPattern%i%, "size", FieldPatternSize%i%, "reps", FieldPatternReps%i%
+			, "shift", FieldPatternShift%i%, "invertFB", FieldPatternInvertFB%i%, "invertLR", FieldPatternInvertLR%i%
+			, "sprinklerLoc", FieldSprinklerLoc%i%, "sprinklerDist", FieldSprinklerDist%i%
+			, "rotateDir", FieldRotateDirection%i%, "rotateTimes", FieldRotateTimes%i%
+			, "drift", FieldDriftCheck%i%, "untilMins", FieldUntilMins%i%, "untilPack", FieldUntilPack%i%
+			, "returnType", FieldReturnType%i%)
+		if !nm_FieldIsLegacyDefault(cur)
+			continue
+		def := nm_FieldDefaultMap(FieldDefault, fn)
+		if !IsObject(def)
+			continue
+		FieldPattern%i% := def["pattern"]
+		FieldPatternSize%i% := def["size"]
+		FieldPatternReps%i% := def["reps"]
+		FieldPatternShift%i% := def["shift"]
+		FieldPatternInvertFB%i% := def["invertFB"]
+		FieldPatternInvertLR%i% := def["invertLR"]
+		FieldSprinklerLoc%i% := def["sprinklerLoc"]
+		FieldSprinklerDist%i% := def["sprinklerDist"]
+		FieldRotateDirection%i% := def["rotateDir"]
+		FieldRotateTimes%i% := def["rotateTimes"]
+		FieldDriftCheck%i% := def["drift"]
+		FieldUntilMins%i% := def["untilMins"]
+		FieldUntilPack%i% := def["untilPack"]
+		FieldReturnType%i% := def["returnType"]
+		for k, v in [["FieldPattern", "pattern"], ["FieldPatternSize", "size"], ["FieldPatternReps", "reps"]
+			, ["FieldPatternShift", "shift"], ["FieldPatternInvertFB", "invertFB"], ["FieldPatternInvertLR", "invertLR"]
+			, ["FieldSprinklerLoc", "sprinklerLoc"], ["FieldSprinklerDist", "sprinklerDist"]
+			, ["FieldRotateDirection", "rotateDir"], ["FieldRotateTimes", "rotateTimes"]
+			, ["FieldDriftCheck", "drift"], ["FieldUntilMins", "untilMins"], ["FieldUntilPack", "untilPack"]
+			, ["FieldReturnType", "returnType"]]
+			try IniWrite def[v[2]], "settings\nm_config.ini", "Gather", v[1] i
+		repaired++
+	}
+	return repaired
+}
+
+; Nexa NxAI: apply a whole-field plan (from NxAI_FieldPlan) to the current Gather slot and this gather
+nm_NxAIApplyPlan(plan, fieldName, guiUpdate := 1)
+{
+	global FieldDefault, CurrentFieldNum, FieldPatternSizeArr
+	global FieldPattern, FieldPatternSize, FieldPatternReps, FieldPatternShift, FieldPatternInvertFB, FieldPatternInvertLR
+	global FieldSprinklerLoc, FieldSprinklerDist, FieldRotateDirection, FieldRotateTimes
+	global FieldPattern1, FieldPattern2, FieldPattern3, FieldPatternSize1, FieldPatternSize2, FieldPatternSize3
+	global FieldPatternReps1, FieldPatternReps2, FieldPatternReps3, FieldPatternShift1, FieldPatternShift2, FieldPatternShift3
+	global FieldPatternInvertFB1, FieldPatternInvertFB2, FieldPatternInvertFB3, FieldPatternInvertLR1, FieldPatternInvertLR2, FieldPatternInvertLR3
+	global FieldSprinklerLoc1, FieldSprinklerLoc2, FieldSprinklerLoc3, FieldSprinklerDist1, FieldSprinklerDist2, FieldSprinklerDist3
+	global FieldRotateDirection1, FieldRotateDirection2, FieldRotateDirection3, FieldRotateTimes1, FieldRotateTimes2, FieldRotateTimes3
+	global FieldReturnType, FieldReturnType1, FieldReturnType2, FieldReturnType3
+	global NxSweepLen, NxSweepStep, MainGui
+	if !IsObject(plan)
+		return "No NxAI plan for this field."
+	def := IsObject(FieldDefault) ? nm_FieldDefaultMap(FieldDefault, fieldName) : ""
+	FieldPattern := plan["pattern"], FieldPatternSize := plan["size"], FieldPatternReps := plan["reps"]
+	if IsObject(def) {
+		FieldPatternInvertFB := def["invertFB"], FieldPatternInvertLR := def["invertLR"], FieldPatternShift := def["shift"]
+		FieldSprinklerLoc := def["sprinklerLoc"], FieldSprinklerDist := def["sprinklerDist"]
+		FieldRotateDirection := def["rotateDir"], FieldRotateTimes := def["rotateTimes"]
+	}
+	NxSweepLen := plan["sweepLen"], NxSweepStep := plan["sweepStep"]
+	n := CurrentFieldNum
+	; NxAI sweep always walks back to the hive when the bag is full (never a menu reset)
+	vals := [["FieldPattern", FieldPattern], ["FieldPatternSize", FieldPatternSize], ["FieldPatternReps", FieldPatternReps]
+		, ["FieldPatternShift", FieldPatternShift], ["FieldPatternInvertFB", FieldPatternInvertFB], ["FieldPatternInvertLR", FieldPatternInvertLR]
+		, ["FieldSprinklerLoc", FieldSprinklerLoc], ["FieldSprinklerDist", FieldSprinklerDist]
+		, ["FieldRotateDirection", FieldRotateDirection], ["FieldRotateTimes", FieldRotateTimes]
+		, ["FieldReturnType", "Walk"]]
+	for kv in vals {
+		k := kv[1] n
+		%k% := kv[2]
+		try IniWrite kv[2], "settings\nm_config.ini", "Gather", k
+		if (guiUpdate && IsSet(MainGui) && IsObject(MainGui)) {
+			try {
+									switch kv[1] {
+						case "FieldPattern": MainGui[k].Text := kv[2]
+						case "FieldPatternSize": MainGui[k].Text := kv[2], MainGui[k "UpDown"].Value := FieldPatternSizeArr[kv[2]]
+						case "FieldPatternShift", "FieldPatternInvertFB", "FieldPatternInvertLR": MainGui[k].Value := kv[2]
+						case "FieldSprinklerLoc", "FieldRotateDirection", "FieldReturnType": MainGui[k].Text := kv[2]
+
+					default: MainGui[k].Value := kv[2]
+				}
+			}
+		}
+	}
+	return ""
+}
+
+; Nexa NxAI: "Adapt Settings" button - adapt the current field slot to the whole-field plan
+nm_NxAIAdaptCurrent()
+{
+	global CurrentFieldNum
+	fieldName := nm_NxAICurrentField()
+	if (fieldName = "" || fieldName = "None")
+		return "Select a field in the Gather tab first, then press Adapt Settings."
+	plan := NxAI_FieldPlan(fieldName)
+	if !IsObject(plan)
+		return "NxAI has no field size data for '" fieldName "'. Current settings are kept."
+	extra := nm_NxAIApplyPlan(plan, fieldName)
+	return "NxAI adapted Gather slot " CurrentFieldNum " (" fieldName ") to the whole field.`n" NxAI_FieldPlanText(plan) "`nSaved: pattern " plan["pattern"] ", " plan["reps"] " x 2 stripes (length " plan["sweepLen"] ", step " plan["sweepStep"] " tiles)." extra
+}
+
+; Nexa NxAI: returns the field name of the current Gather slot
+nm_NxAICurrentField()
+{
+	global CurrentFieldNum, FieldName1, FieldName2, FieldName3
+	if (CurrentFieldNum = 2)
+		return FieldName2
+	if (CurrentFieldNum = 3)
+		return FieldName3
+	return FieldName1
+}
+
 nm_gather(pattern, index, patternsize:="M", reps:=1, facingcorner:=0){
 	if !patterns.Has(pattern) {
 		global FieldPattern
@@ -18113,6 +18414,8 @@ nm_gather(pattern, index, patternsize:="M", reps:=1, facingcorner:=0){
 			size:=' size '
 			reps:=' reps '
 			facingcorner:=' facingcorner '
+			nxSweepLen:=' NxSweepLen '
+			nxSweepStep:=' NxSweepStep '
 
 			FieldName:="' FieldName '"
 			FieldPattern:="' FieldPattern '"
@@ -18188,7 +18491,7 @@ nm_Walk(tiles, MoveKey1, MoveKey2:=0){ ; string form of the function which holds
 }
 nm_createWalk(movement, name:="", vars:="") ; this function generates the 'walk' code and runs it for a given 'movement' (AHK code string), using movespeed correction if 'NewWalk' is enabled and legacy movement otherwise
 {
-	; F13 is used by 'natro_macro.ahk' to tell 'walk' to complete a cycle
+	; F13 is used by 'nexa_macro.ahk' to tell 'walk' to complete a cycle
 	; F14 is held down by 'walk' to indicate that the cycle is in progress, then released when the cycle is finished
 	; F16 can be used by any script to pause / unpause the walk script, when unpaused it will resume from where it left off
 
@@ -18211,6 +18514,13 @@ nm_createWalk(movement, name:="", vars:="") ; this function generates the 'walk'
 	#Include "Gdip_All.ahk"
 	#Include "Gdip_ImageSearch.ahk"
 	#Include "HyperSleep.ahk"
+	#Include "nxai_core.ahk"
+	#Include "nxai_learn.ahk"
+	#Include "nxai_sweep_learn.ahk"
+	#Include "nxai_sweep.ahk"
+	#Include "nxai_tokens.ahk"
+	#Include "nxai_field.ahk"
+	#Include "nxai_collect.ahk"
 	#Include "Roblox.ahk"
 	'
 	)
@@ -18386,7 +18696,9 @@ nm_convert(){
 	;empty pack
 	if (BackpackPercentFiltered > 0) {
 		nm_setStatus("Converting", "Backpack")
-		while (((BackpackConvertTime := nowUnix()-ConvertStartTime)<300) && (BackpackPercentFiltered>0)) { ;5 mins
+		extraConvert := 0
+		;Nexa fix (#1684): keep converting while the E prompt is still shown after the bag bar hits zero
+		while (((BackpackConvertTime := nowUnix()-ConvertStartTime)<300) && ((BackpackPercentFiltered>0) || extraConvert)) { ;5 mins
 			Sleep 1000
 			nm_AutoFieldBoost(currentField)
 			if(AFBuseGlitter || AFBuseBooster) {
@@ -18418,6 +18730,14 @@ nm_convert(){
 				Gdip_DisposeImage(pBMScreen)
 				break
 			}
+			if (BackpackPercentFiltered <= 0) {
+				;bag bar is empty but the game can still make honey: wait while the prompt is there, at most 10 extra seconds
+				if (extraConvert >= 10) {
+					Gdip_DisposeImage(pBMScreen)
+					break
+				}
+				extraConvert += 1
+			}
 			Gdip_DisposeImage(pBMScreen)
 		}
 		duration := DurationFromSeconds(BackpackConvertTime, "mm:ss")
@@ -18425,7 +18745,6 @@ nm_convert(){
 	}
 	;empty balloon
 	if((ConvertBalloon="always") || (ConvertBalloon="Every" && (nowUnix() - LastConvertBalloon)>(ConvertMins*60)) || (ConvertBalloon="Gather" && (ConvertGatherFlag=1 || (nowUnix() - LastConvertBalloon)>2700))) {
-		ConvertGatherFlag := 0
 		;balloon check
 		strikes:=0
 		while ((strikes <= 5) && (A_Index <= 50)) {
@@ -18499,6 +18818,7 @@ nm_convert(){
 				PostSubmacroMessage("background", 0x5554, 6, LastConvertBalloon)
 			}
 		}
+		ConvertGatherFlag := 0 ;not reached when interrupted, balloon is still owed
 	}
 	TotalConvertTime:=TotalConvertTime+(nowUnix()-ConvertStartTime)
 	SessionConvertTime:=SessionConvertTime+(nowUnix()-ConvertStartTime)
@@ -18913,6 +19233,7 @@ DisconnectCheck(testCheck := 0)
 				nm_setStatus("Error", ServerLabels[index] " Invalid")
 		}
 	}
+	FirstServer := ObjMinIndex(PossibleServers) ; must be read before the public server is added, 0 = no server links
 	; public server
 	PossibleServers[0] := Map("type", "None", "code", "")
 
@@ -18920,7 +19241,7 @@ DisconnectCheck(testCheck := 0)
 	usingBrowser := false
 	Loop {
 		;Decide Server
-		server := ((A_Index <= 20) && PossibleServers.Has(n := (A_Index-1)//5 + 1)) ? n : ((PublicFallback = 0) && (n := ObjMinIndex(PossibleServers))) ? n : 0
+		server := ((A_Index <= 20) && PossibleServers.Has(n := (A_Index-1)//5 + 1)) ? n : ((PublicFallback = 0) && (n := FirstServer)) ? n : 0
 		;tooltip(reconnect_debug := "server: " server "(" ServerLabels[server] " : " PossibleServers[server]["type"] "): [" A_Index "]`n" PossibleServers[server]["code"])
 		;Wait For Success
 		i := A_Index, success := 0
@@ -19489,7 +19810,7 @@ nm_confirmNight()
 	pBMArea := Gdip_BitmapFromScreen(windowX+300 "|" windowY+windowHeight//2+50 "|" windowWidth-600 "|" windowHeight//2-50) ; searches bottom middle of the screen with offset
 
 	for key, bitmap in bitmaps["confirm_night"] 
-		if Gdip_ImageSearch(pBMArea, bitmap) = 1
+		if Gdip_ImageSearch(pBMArea, bitmap,,,,,,4) = 1 ; same variation as nm_CheckNight
 			isNight := 1
 
 	Gdip_DisposeImage(pBMArea)
@@ -19594,7 +19915,7 @@ nm_locateVB(){
 			continue
 		; This is built into the game
 		if (nowUnix() - VBStart) > 300
-			return VBEnd('Timeout - 5 minute limit')
+			return VBEnd({ result: VBResults.failed, reason: "5 minute limit" })
 
 		fieldsChecked++
 		global VBfieldStart := nowUnix()
@@ -23591,6 +23912,7 @@ mp_HarvestPlanter(PlanterIndex) {
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 getout(*){
 	global
+	try NxAI_BgStopWorker()
 	nm_saveGUIPos()
 	nm_endWalk()
 	DetectHiddenWindows 1
@@ -23627,6 +23949,16 @@ Background(){
  */
 start(*){
 	global
+	; Nexa NxAI: a normal Start (button or hotkey) turns AI Gather mode off and puts the
+	; user's Gather slot 1 back. nm_NxAIStartAutoGather sets NxAIKeepMode := 1 before its own
+	; SetTimer start, so its start keeps AI Gather mode on.
+	if (IsSet(NxAIKeepMode) && NxAIKeepMode) {
+		NxAIKeepMode := 0
+	} else {
+		NxAIKeepMode := 0
+		try NxAI_AIRestoreSlot()
+		NxAIGatherMode := 0
+	}
 	UnlockStartButton() => (MainGui["StartButton"].Enabled := 1, Hotkey(StartHotkey, "On"), nm_LockTabs(0), nm_setStatus("Error", "Incorrect Roblox Configuration"))
 
 	SetKeyDelay 100+KeyDelay
@@ -23647,7 +23979,7 @@ start(*){
 			return UnlockStartButton()
 		} else {
 			if robloxtype = RobloxTypes.UWP {
-				MsgBox "UWP Roblox installation is detected, Natro Macro currently does not support it.`nPlease install Roblox from https://www.roblox.com/download", "UWP Roblox Detected", 0x40010 " T60"
+				MsgBox "UWP Roblox installation is detected, Nexa Macro currently does not support it.`nPlease install Roblox from https://www.roblox.com/download", "UWP Roblox Detected", 0x40010 " T60"
 				return UnlockStartButton()
 			}
 			if robloxtype = RobloxTypes.NotFound {
@@ -23662,7 +23994,8 @@ start(*){
 		}
 
 		;Touchscreen WARNING @ start
-		if ((DllCall("GetSystemMetrics", "int", 94)) & 0x40 && DllCall("GetSystemMetrics", "int", 95) >= 2) {
+		;Nexa fix: precision touchpads also set SM_DIGITIZER, so check for a real touch screen with GetPointerDevices (Natro issues #1689, #1677)
+		if nm_HasTouchScreen() {
 			if RemoteStart {
 				nm_setStatus("Error", "Touchscreen enabled, please disable it for the macro to function correctly.")
 			} else {
@@ -23771,7 +24104,7 @@ start(*){
 				(
 				Your Roblox window is run as admin, but the macro is not!
 				This means the macro will be unable to send any inputs to Roblox.
-				You must either reinstall Roblox without administrative rights, or run Natro Macro as admin!
+				You must either reinstall Roblox without administrative rights, or run Nexa Macro as admin!
 
 				NOTE: It is recommended to stop the macro now, as this issue also causes hotkeys to not work while Roblox is active."
 				)", "WARNING!!", 0x1030 " T60"
@@ -23916,6 +24249,8 @@ start(*){
 ;STOP MACRO
 stop(*){
 	global
+	; Nexa NxAI: stopping the macro turns AI Gather mode off and puts the user's Gather slot 1 back
+	try NxAI_AIRestoreSlot()
 	try {
 		Hotkey StopHotkey, "Off"
 		Hotkey PauseHotkey, "Off"

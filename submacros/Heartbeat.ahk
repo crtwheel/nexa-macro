@@ -1,14 +1,16 @@
 ﻿/*
-Natro Macro (https://github.com/NatroTeam/NatroMacro)
-Copyright © Natro Team (https://github.com/NatroTeam)
+Nexa Macro - a modified fork of Natro Macro (https://github.com/NatroTeam/NatroMacro)
+Original work Copyright © Natro Team (https://github.com/NatroTeam)
+Modifications Copyright © Nexa Macro contributors
 
-This file is part of Natro Macro. Our source code will always be open and available.
+This file is part of Nexa Macro. Our source code will always be open and available.
 
-Natro Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+Nexa Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
 
-Natro Macro is distributed in the hope that it will be useful. This does not give you the right to steal sections from our code, distribute it under your own name, then slander the macro.
+Nexa Macro is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
 
-You should have received a copy of the license along with Natro Macro. If not, please redownload from an official source.
+You should have received a copy of the GNU General Public License along with Nexa Macro (see LICENSE.md). If not, see <https://www.gnu.org/licenses/>.
 */
 
 #NoTrayIcon
@@ -23,7 +25,7 @@ OnMessage(0x5556, nm_SetHeartbeat)
 
 LastRobloxWindow := LastStatusHeartbeat := LastMainHeartbeat := LastBackgroundHeartbeat := nowUnix()
 MacroState := 0
-path := '"' A_AhkPath '" "' A_ScriptDir '\natro_macro.ahk"'
+path := '"' A_AhkPath '" "' A_ScriptDir '\nexa_macro.ahk"'
 
 Loop
 {
@@ -33,7 +35,7 @@ Loop
 		LastRobloxWindow := time
 	DetectHiddenWindows 1
 	; request heartbeat
-	if WinExist("natro_macro ahk_class AutoHotkey")
+	if WinExist("nexa_macro ahk_class AutoHotkey")
 		PostMessage 0x5556
 	if WinExist("Status.ahk ahk_class AutoHotkey")
 		PostMessage 0x5556
@@ -50,7 +52,7 @@ Loop
 		Prev_MacroState := MacroState, MacroState := 0
 		Loop
 		{
-			while WinExist("natro_macro ahk_class AutoHotkey")
+			while WinExist("nexa_macro ahk_class AutoHotkey")
 				ProcessClose WinGetPID()
 			for p in ComObjGet("winmgmts:").ExecQuery("SELECT * FROM Win32_Process WHERE Name LIKE '%Roblox%' OR CommandLine LIKE '%ROBLOXCORPORATION%'")
 				ProcessClose p.ProcessID
@@ -59,10 +61,10 @@ Loop
 
 			run path ' "' ForceStart '" "' A_ScriptHwnd '"'
 
-			if (WinWait("Natro ahk_class AutoHotkeyGUI", , 300) != 0)
+			if (WinWait("Nexa ahk_class AutoHotkeyGUI", , 300) != 0)
 			{
 				Sleep 2000
-				Send_WM_COPYDATA("Error: " reason "`nSuccessfully restarted macro!", "natro_macro ahk_class AutoHotkey")
+				Send_WM_COPYDATA("Error: " reason "`nSuccessfully restarted macro!", "nexa_macro ahk_class AutoHotkey")
 				Sleep 1000
 				LastRobloxWindow := LastStatusHeartbeat := LastMainHeartbeat := LastBackgroundHeartbeat := nowUnix()
 				break
@@ -72,8 +74,7 @@ Loop
 	else
 	{
 		if MacroState != 2 {
-			LastBackgroundHeartbeat += 5
-			LastRobloxWindow += 5
+			LastBackgroundHeartbeat := LastRobloxWindow := time ; not checked in this state, adding 5 falls behind the clock (e.g. PC sleep)
 		}
 	}
 	Sleep 5000
