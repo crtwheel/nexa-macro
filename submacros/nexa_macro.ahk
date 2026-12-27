@@ -17909,14 +17909,10 @@ nm_GoGather(){
 	nm_OpenMenu()
 	;reset
 	if(fieldOverrideReason="None" || fieldOverrideReason="Boost") {
-		; Nexa NxAI: when NxAI walks back to the hive with the bag full, do not reset the
-		; character again when it is already at the hive. Just convert and walk to the field.
-		if (fieldOverrideReason="None" && NxAI_WalkReturnOn() && NxAI_AtHive()) {
-			HiveConfirmed := 1
-			nm_setShiftLock(0)
-			nm_convert()
-		} else
-			nm_Reset(1)
+		; Nexa NxAI: always reset before a gather cycle. The field travel paths assume
+		; the spawn position and camera direction after a reset; skipping the reset when
+		; the player happens to stand at the hive can start the path facing the wrong way.
+		nm_Reset(1)
 		;check if gathering field is boosted
 		blueBoosterFields:=["Pine Tree", "Bamboo", "Blue Flower", "Stump"]
 		redBoosterFields:=["Rose", "Strawberry", "Mushroom", "Pepper"]
@@ -18044,6 +18040,8 @@ nm_GoGather(){
 	if(FieldPatternShift) {
 		nm_setShiftLock(1)
 	}
+	; Nexa NxAI: clear an old stop request from the sweep watch before a new gather cycle.
+	try FileDelete "settings\xai_sweep_stop.flag"
 	while(((nowUnix()-gatherStart)<(FieldUntilMins*60)) || (PFieldBoosted && (nowUnix()-GatherFieldBoostedStart)<840) || (PFieldBoostExtend && (nowUnix()-GatherFieldBoostedStart)<1800 && (nowUnix()-LastGlitter)<900) || (PFieldGuidExtend && FieldGuidDetected && (nowUnix()-gatherStart)<(FieldUntilMins*60+PFieldGuidExtend*60) && (nowUnix()-GatherFieldBoostedStart)>900 && (nowUnix()-LastGlitter)>900) || (PPopStarExtend && HasPopStar && PopStarActive)){
 		if !fieldPatternShift
 			MouseMove windowX+350, windowY+GetYOffset()+100
@@ -18088,6 +18086,14 @@ nm_GoGather(){
 				}
 			}
 			if (Mod(A_Index, 20) = 1) { ; every 1s
+				; Nexa NxAI: the sweep watch asks to stop after two failed starts in a row
+				; (most often: the character is not on the field). Stop the gather now.
+				if (FileExist("settings\xai_sweep_stop.flag")) {
+					try FileDelete "settings\xai_sweep_stop.flag"
+					nm_setStatus("Warning", "NxAI-Sweep failed: field not visible")
+					interruptReason := "NxAI Sweep Failed"
+					break
+				}
 				;full backpack
 				if (BackpackPercentFiltered>=(FieldUntilPack-2)) {
 					if((BackpackPercentFiltered>=(FieldUntilPack < 90 ? 98 : FieldUntilPack-2)) && ((nowUnix()-LastMicroConverter)>30) && ((MicroConverterKey!="none" && !PFieldBoosted) || (MicroConverterKey!="none" && PFieldBoosted && GatherFieldBoosted))) { ;30 seconds cooldown
@@ -18182,7 +18188,7 @@ nm_GoGather(){
 				interruptReason := ""
 				continue
 			}
-			bypass := (interruptReason ~= "i)Disconnect|You Died!|Night|Inactive Honey")
+			bypass := (interruptReason ~= "i)Disconnect|You Died!|Night|Inactive Honey|NxAI Sweep Failed")
 			if (!bypass && InStr(patterns[FieldPattern], ";@NoInterrupt"))
 				KeyWait "F14", "T180 L"
 			break
@@ -18516,6 +18522,7 @@ nm_createWalk(movement, name:="", vars:="") ; this function generates the 'walk'
 	#Include "Gdip_ImageSearch.ahk"
 	#Include "HyperSleep.ahk"
 	#Include "nxai_core.ahk"
+	#Include "nxai_research.ahk"
 	#Include "nxai_learn.ahk"
 	#Include "nxai_sweep_learn.ahk"
 	#Include "nxai_sweep.ahk"

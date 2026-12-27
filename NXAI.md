@@ -100,16 +100,21 @@ full.
   2/4/6-tile blind legs. If no field colour is in view (after the short search) or the
   edges are not visible, all calibration moves are undone and the cycle stops with
   "no field colour in view" or "field edges not visible".
+- After two failed sweep starts in a row (most often: the character never reached the
+  field), the watch writes `settings\xai_sweep_stop.flag`. The main gather loop
+  deletes the flag at gather start, checks it once per second, and stops that gather
+  cycle with "NxAI Sweep Failed" instead of retrying the sweep every few seconds.
 
-### 3. Walk back to the hive, no reset at the hive (`lib\nxai_gather.ahk`, `submacros\nexa_macro.ahk`)
+### 3. Walk back to the hive, reset before travel (`lib\nxai_gather.ahk`, `submacros\nexa_macro.ahk`)
 
 - With NxAI gather / NxAI-Sweep active, the gather slot is set to
   `FieldReturnType=Walk`, so a full bag walks back to the hive.
-- At the start of the next gather cycle, `nm_GoGather` checks `NxAI_WalkReturnOn()`
-  and `NxAI_AtHive()` (Make Honey / Collect Pollen prompt on screen). When the
-  character is already at the hive, the macro skips `nm_Reset(1)`, sets
-  `HiveConfirmed`, turns shift lock off and only converts. The old reset path stays
-  for all other cases (other patterns, not at the hive, NxAI off).
+- At the start of every gather cycle, `nm_GoGather` calls `nm_Reset(1)` before
+  travel. A live session showed that skipping the reset when the character stands
+  at the hive can start the field path with the wrong camera direction, so the
+  character clips into the hive wall and never reaches the field. The reset gives
+  the spawn position and camera direction the field paths expect.
+  `NxAI_WalkReturnOn()` and `NxAI_AtHive()` remain as helpers for checks.
 
 ### 4. Auto research: local Bee Swarm knowledge (`lib\nxai_research.ahk`, `lib\nxai_knowledge.ini`)
 
@@ -131,7 +136,12 @@ full.
   does not have (for example `Ant`, `Hub` and the four brick fields). Field View
   uses the researched flower color, sweep plans use the researched dimensions,
   and AI Gather / the Farm field list accept researched fields and full wiki
-  names (`Blue Flower Field` -> `Blue Flower`, `Ant Field` -> `Ant`). Researched-
+  names (`Blue Flower Field` -> `Blue Flower`, `Ant Field` -> `Ant`). The model
+  width/height now matches the researched wiki orientation for Mushroom, Spider,
+  Pineapple, Cactus, Pumpkin, Mountain Top, Pepper and Coconut; Ant (12 x 32 from
+  the wiki page) and the four 19 x 19 brick fields keep their researched sizes.
+  The sweep measures both real field axes at gather start, so the table
+  orientation is only a starting hint. Researched-
   only fields are opt-in: Auto still picks from the model table. Tokens, bees,
   items and mobs are lookup data; token detection and scoring are unchanged.
 - `tools\nxai_research.ahk` runs the same research by hand and appends the
@@ -817,14 +827,14 @@ field and starts auto farming; before each gather cycle it picks again.
 - Choose the field on the NxAI tab before pressing **AI Gather**. AI Gather
   still needs Roblox open on Bee Swarm (it brings Roblox to the front for the
   hive check).
-- **Walk back, no reset at the hive** (v2.0.0): while NxAI walk-return is on
+- **Walk back, reset before travel** (v2.0.0): while NxAI walk-return is on
   (`NxAI_WalkReturnOn()`: NxAI enabled, AI Gather or FieldView on, pattern is
   NxAI-Sweep) the gather slot gets `FieldReturnType=Walk`, so a full bag walks
-  back to the hive. At the next cycle `nm_GoGather` checks `NxAI_AtHive()` (the
-  Make Honey / Collect Pollen prompt on screen); if the character is already at
-  the hive it skips `nm_Reset(1)`, sets `HiveConfirmed`, turns shift lock off
-  and converts at once. Other patterns, NxAI off, or a character not at the
-  hive still use the old reset path.
+  back to the hive. At the start of every next cycle `nm_GoGather` calls
+  `nm_Reset(1)` before travel. A live session showed that skipping the reset
+  when the character stands at the hive can start the field path with the wrong
+  camera direction, so the character clips into the hive wall. The reset gives
+  the spawn position and camera direction the field paths expect.
 
 ### Token AI (auto-collect)
 
@@ -979,7 +989,7 @@ Status log under **NxAI**.
 | `lib/nxai_research.ahk` | NxAI auto research (v2.0.0): reads the community wiki sitemap, Fields page, field pages, Ability Tokens, Items and Mobs pages; parses tokens, fields (color, size, flowers, bees, nectar), bees, items and mobs; writes `lib\nxai_knowledge.ini` (version 2); knowledge field lookup, due check and status text (`NxAI_ResearchRun`, `NxAI_ResearchDue`, `NxAI_KnowledgeRead`, `NxAI_KnowledgeFieldInfo`, `NxAI_KnowledgeFieldInfos`, `NxAI_ResearchInfoShort`). |
 | `lib/nxai_knowledge.ini` | Saved Bee Swarm knowledge (version 2, v2.0.0): `[meta]`, `[counts]`, `[tokens]`, `[fields]`, `[fieldinfo]`, `[bees]`, `[items]`, `[mobs]`; refreshed by the hidden worker; read offline and used by Field View, sweep plans and AI Gather. |
 | `tools/nxai_research.ahk` | Manual research run (same code as the worker); report in `settings/nxai_research.log`; exit code 0 = updated, 2 = failed. |
-| `lib/nxai_gather.ahk` | AI Gather: hive checks, field scoring and the Farm field choice (model fields, researched wiki fields and full wiki names; researched-only fields are opt-in and Auto stays on model fields), slot 1 setup, slot snapshot/restore, start/report; `NxAI_WalkReturnOn()` and `NxAI_AtHive()` for the walk-back / no-reset-at-hive path (v2.0.0). |
+| `lib/nxai_gather.ahk` | AI Gather: hive checks, field scoring and the Farm field choice (model fields, researched wiki fields and full wiki names; researched-only fields are opt-in and Auto stays on model fields), slot 1 setup, slot snapshot/restore, start/report; `NxAI_WalkReturnOn()` and `NxAI_AtHive()` helpers (v2.0.0). |
 | `lib/nxai_bgtrain.ahk` | Background training: worker start/stop, hidden capture, sampling, auto labels, gate, versions, Use best, UI labels. |
 | `lib/nxai_ui.ahk` | NxAI tab controls and button handlers (Farm field, AI Gather, Train in background, Train Now, Use best, Watch sweep screen, ...). |
 | `tools/nxai_train.ahk` | Offline trainer for `lib/nxai_learned.ini` (6,000 generated samples + 600 hard holdout; optional real sample file mixed in with a 3:1 train/validation split). |
@@ -1005,8 +1015,8 @@ built for the NxAI-Sweep pattern also includes the NxAI vision files so the
 pattern can watch the screen. Normal Start (button or hotkey), a manual field
 choice and Stop restore the user's Gather slot 1 and turn AI Gather mode off; AI
 Gather's own auto-start keeps the mode on. Since v2.0.0 the NxAI gather plan
-sets `FieldReturnType=Walk` and `nm_GoGather` skips the menu reset when the
-character is already at the hive (`NxAI_WalkReturnOn()` and `NxAI_AtHive()`).
+sets `FieldReturnType=Walk` for the walk back to the hive, and every gather cycle
+resets by menu (`nm_Reset(1)`) before travel.
 
 ### Fixed "tiny square pattern" default
 

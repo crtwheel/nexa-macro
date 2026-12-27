@@ -43,7 +43,8 @@ NxAI_AIGatherOn() {
 }
 
 ; True when NxAI gather is active with the NxAI-Sweep plan: the character walks back to the
-; hive when the bag is full and does not reset by menu.
+; hive when the bag is full. The next gather cycle still resets by menu, because field travel
+; paths need the reset spawn position and camera direction.
 NxAI_WalkReturnOn() {
 	global FieldPattern
 	try {

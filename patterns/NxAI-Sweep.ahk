@@ -15,9 +15,10 @@
 ;     finds token-coloured pixels. A found token is collected, then the edges are measured
 ;     again from the new spot and the sweep goes on;
 ;   - if the colour sensor cannot see the field edges, it undoes its short calibration
-;     moves and stops the cycle (no blind table walk into walls). The macro then walks back
-;     to the hive / restarts the cycle. When the bag is full it walks back to the hive and
-;     does not reset by menu when it is already there.
+;     moves and stops the cycle (no blind table walk into walls). After two failed starts
+;     in a row it writes settings\xai_sweep_stop.flag; the main gather loop then stops that
+;     gather cycle and resets for a fresh travel to the field. When the bag is full it
+;     walks back to the hive, then resets before the next gather cycle.
 ; If the watch is off (or the NxAI files are missing), the old open-loop sweep below runs.
 ;
 ; nxSweepLen  = planned stripe length in tiles (search limit for the edge calibration)

@@ -127,8 +127,11 @@ v2.0.0 tokenized sweep brain
  17. Safer walking (v2.0.0): the calibration feeler and the lost-field search use short
      1-tile moves instead of 2/4/6-tile blind walks, and the table fallback is gone. When
      the sensor cannot see the field edges, the watch stops the cycle instead of walking
-     blind into walls. The macro's NxAI gather flow walks back to the hive with the bag full
-     and does not reset by menu when it is already at the hive.
+     blind into walls. The macro's NxAI gather flow walks back to the hive with the bag full;
+     the next gather cycle always resets by menu so field paths start at the correct spawn
+     position and camera direction. Two failed sweep starts in a row write
+     settings\xai_sweep_stop.flag, and the main gather loop stops that gather cycle at once
+     instead of retrying the sweep every few seconds.
 
 Pattern API:
   NxAI_SweepStart(fieldName, fwdKey, backKey, leftKey, rightKey, lenBase, step, startLoc := "") -> 1 watching, 0 off
@@ -237,7 +240,7 @@ nxS_Session() {
 		, fieldW: 0, fieldH: 0, startLoc: "", limitLong: 12, limitLat: 12
 		, roll: [], sensePeak: 0, nearPeak: 0, fails: 0, probes: 0, tokenAt: 0, pendingToken: 0
 		, tokens: 0, edges: 0, reason: "", maxStripes: 0, lastSense: "", cruise: 1
-		, useModel: 0, rowsLogged: 0
+		, useModel: 0, rowsLogged: 0, failStreak: 0
 		, probeErr: "", loggedProbe: 0, loggedErr: 0}
 }
 
@@ -257,6 +260,8 @@ NxAI_SweepWatchOn() {
 ; startLoc: FieldSprinklerLoc setting ("Center", "Upper Left", ...) for the table fallback.
 NxAI_SweepStart(fieldName, fwdKey, backKey, leftKey, rightKey, lenBase, step, startLoc := "") {
 	st := nxS_Session()
+	if (st.field != fieldName)
+		st.failStreak := 0
 	st.active := 0, st.field := fieldName, st.baseLen := lenBase + 0, st.step := step + 0
 	st.startLoc := startLoc
 	st.fieldW := 0, st.fieldH := 0
@@ -1156,6 +1161,47 @@ NxAI_SweepMakeProbe(st, minScore, tokMinMs) {
 	return () => nxS_ProbeScreen(st, minScore, tokMinMs)
 }
 
+; Cross-process stop request: the sweep watch writes settings\xai_sweep_stop.flag after
+; two failed starts in a row. The main gather loop stops the current gather cycle within
+; one second instead of retrying the sweep until the inactivity timeout. The main loop
+; deletes the flag at gather start and when it reads it.
+nxS_StopFlagPath() {
+	return A_WorkingDir "\settings\xai_sweep_stop.flag"
+}
+
+nxS_StopFlagClear() {
+	try FileDelete(nxS_StopFlagPath())
+}
+
+nxS_StopFlagSet(reason) {
+	try {
+		if FileExist(nxS_StopFlagPath())
+			FileDelete(nxS_StopFlagPath())
+	} catch {
+	}
+	try FileAppend((reason != "" ? reason : "sweep failed") "`r`n", nxS_StopFlagPath(), "UTF-8")
+}
+
+; Updates st.failStreak for one finished sweep run. A good run clears the streak. Two
+; failed runs in a row write the stop flag once and return 1.
+nxS_MarkRunResult(st, res) {
+	if !IsObject(st)
+		return 0
+	if (IsObject(res) && res.ok) {
+		st.failStreak := 0
+		nxS_StopFlagClear()
+		return 0
+	}
+	st.failStreak := (st.HasProp("failStreak") ? st.failStreak : 0) + 1
+	if (st.failStreak < 2)
+		return 0
+	reason := (IsObject(res) && res.HasProp("reason") && res.reason != "") ? res.reason : "sweep failed"
+	nxS_StopFlagSet(reason)
+	NxAI_SweepLog("stop signal: " reason " after " st.failStreak " failed starts")
+	st.failStreak := 0
+	return 1
+}
+
 ; Runs the real watched sweep: reps pattern pairs = up to reps*2 stripes.
 ; Returns 1 when handled, 0 when stopped by the fail-safe, -1 when the watch is not active.
 NxAI_SweepRun(reps, lenBase, step) {
@@ -1175,6 +1221,7 @@ NxAI_SweepRun(reps, lenBase, step) {
 		modelTxt := (cfg.useModel && NxSw_Ready()) ? ("learned " NxSw_ModelTag() " edgeMin=" Format("{:.2f}", NxSw_EdgeMin()) " cruiseMax=" Format("{:.2f}", NxSw_CruiseMax())) : "off (fixed rules)"
 		NxAI_SweepLog("run: field=" st.field " dims=" st.fieldW "x" st.fieldH " stripes=" maxStripes " lenBase=" st.baseLen " step=" st.step " cruise=" cfg.cruise " backoff=" cfg.backoff " tokenMs=" cfg.tokenMs " minScore=" minScore " model=" modelTxt " rect=" nxS_RectText())
 		res := nxS_Run(st, maxStripes, probeFn, moveFn, tokenFn)
+		nxS_MarkRunResult(st, res)
 		res.probes := st.probes
 		mode := "watch"
 		if (res.ok) {
