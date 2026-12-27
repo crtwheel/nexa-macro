@@ -1,6 +1,6 @@
 # NxAI - Nexa Macro's Bee Swarm AI
 
-NxAI is the local AI layer of **Nexa Macro v2.0.0**. It is built only for
+NxAI is the local AI layer of **Nexa Macro v2.1.0**. It is built only for
 **Bee Swarm Simulator** on Roblox and runs inside Nexa Macro on any Windows 10/11
 computer. It needs **no GPU, no account and no extra download**. Auto research
 uses an internet connection by default every 7 days to refresh the Bee Swarm
@@ -56,6 +56,42 @@ knowledge file, NxAI runs without the internet.
   you pick in the **Farm field** dropdown (AI Gather).
 - The Windows OCR engine (Nexa Vision, `lib/OCR.ahk` by Myurius, GPL-3.0) is
   available for screen reading and the GUI offset fallback.
+
+## What is new in v2.1.0 (active sweep and AI Gather)
+
+- **Faster sweep (`lib\nxai_sweep.ahk`, `lib\nxai_model.ini`)**: `[sweep] cruiseTiles`
+  default is now `3` (was 2). The fixed-rule cruise also runs on a clearly inside look
+  (`near >= 0.05`, `cov >= 0.03`, `near >= 72 %` of the lane average, `cov >= 55 %` of
+  the leg's best coverage), and when the sweep brain is loaded it only blocks cruise on
+  a strong edge suspicion (`P(edge) >= 0.50`). Edge back-off covers at least
+  `cruiseTiles + 1` tiles, so a cruise step that lands past an edge steps back onto the
+  field. In the offline Blue Flower simulation the sweep stays within 1.5 tiles of the
+  field edge (same as before) with a 3-tile cruise step.
+- **Calibration that keeps going**: calibration accepts weaker flower colour (`0.06`
+  instead of `0.085`) and the field-size sanity gate is wider (`40 %..125 % + 3 tiles`
+  instead of `45 %..+ 2 tiles`). If calibration still fails, the watch undoes its moves
+  and tries nearby spots (3 tiles forward, back, left, right) before it stops with
+  "field edges not visible" (`nxS_CalibrateNearby`). A token chase inside the sweep is
+  capped at 3.5 s (was 6 s) before the edges are measured again.
+- **AI Gather (`lib\nxai_gather.ahk`, `submacros\nexa_macro.ahk`)**: `NxAI_GatherFacts`
+  captures the top-bar buff strip once and passes it to `nm_fieldBoostCheck(field,
+  variant, pBMPre)` for all 17 fields (one screen grab instead of one per field). After
+  two gather cycles in a row fail with "NxAI Sweep Failed" on the same field,
+  `NxAI_NoteSweepFail` blocks that field for 10 minutes (`NxAI_AvoidFields`,
+  `NxAI_AvoidActive`); `NxAI_PickWithChoice` / `NxAI_PickFromData` skip avoided fields
+  when another unlocked field exists (also when the avoided field is the chosen Farm
+  field), and fall back to a normal pick when every field is blocked. The result text
+  adds "`<field>` skipped for a while after repeated sweep failures".
+- **Model and version**: `[sweep] cruiseTiles=3` in `lib\nxai_model.ini` (model data
+  version stays 10); app version 2.1.0 (`VersionID`); `patterns\NxAI-Sweep.ahk` header
+  comment updated. No third-party code was added.
+- **Offline checks (temp sandbox, no live Roblox input)**: main script and sweep trainer
+  `/validate` returned 0; simulation 24/24 pass (default cruise 3, 4 stripes / 180 tiles
+  / 4 edges / max 1.5 tiles outside the field, a 3-tile cruise move inside the field,
+  arrival 2 tiles outside the field recovered by a nearby spot and swept 3 stripes, no
+  field colour stops with "no field colour in view" and returns to the start, far outside
+  stops and returns to the start, chosen/auto/all-avoided picker cases, sweep-fail
+  counter blocks a field after 2 in a row). Not tested in a live Bee Swarm session.
 
 ## What is new in v2.0.0
 
@@ -954,7 +990,7 @@ Sweep watch settings in `lib/nxai_model.ini`, section `[sweep]`:
 | `maxReps` | `9` | Highest stripe-pair count (`reps`); 2 stripes per rep. |
 | `backoff` | `4` | Maximum tiles to back off inside an edge (2-6); stops early when the flower signal returns. |
 | `probeTiles` | `1` | Old fixed look interval (kept for old configs; v1.7 uses `cruiseTiles`). |
-| `cruiseTiles` | `2` | Tiles moved per look while deep inside the field with a strong steady signal (1-4; 1 = look after every tile). Near the measured far edge and when the signal weakens the watch uses 1-tile steps. |
+| `cruiseTiles` | `3` | Tiles moved per look while inside the field with a strong steady signal (1-4; 1 = look after every tile). v2.1.0 default is 3. The fixed rule cruises when `near >= 0.05`, `cov >= 0.03`, `near >= 72 %` of the lane average and `cov >= 55 %` of the leg's best coverage; the sweep brain only blocks cruise on `P(edge) >= 0.50`. Near an edge or when the signal weakens the watch uses 1-tile steps. Edge back-off covers at least `cruiseTiles + 1` tiles. |
 | `tokenMinMs` | `1000` | Minimum time between token checks during a sweep. Each check runs the cheap colour prescan; the full token scan runs only when the prescan finds token-coloured pixels. |
 | `useModel` | `1` | 1 = edge and cruise decisions use the learned sweep brain when a model is loaded; 0 = fixed v1.7 rules. |
 | `selfTrain` | `1` | While the deployed sweep brain has not met its targets, the hidden worker runs another self-play training round every `selfTrainSec` seconds. |
@@ -983,13 +1019,13 @@ Status log under **NxAI**.
 | `lib/nxai_tokens.ahk` | Token detection (bitmap and raw-pixel `nxaiT_FindTokensMem`), cheap token prescan (`NxAI_TokenMaybeMem`, v1.7), blob shape features, raw candidate capture, learned check, dud memory, token memory, scoring, gather-loop token check. |
 | `lib/nxai_field.ahk` | Field scan (40 x 24 cells, 5 spread samples per cell), fast sweep sensor (`NxAI_SweepSenseMem`, v1.7: near band + coarse 20 x 12 grid), flower colour rules, near-player band 10 x 7 (`nearCoverage`/`nearOnField`), field report, field plan. |
 | `lib/nxai_collect.ahk` | Visual-servo token collection (key bursts toward the best token) with the field leash (fast sensor, DIB grab, v1.7). |
-| `lib/nxai_sweep.ahk` | Whole-field sweep controller (relative edge sensor, adaptive back-off, long-axis stripes, lateral clamp, tokens, post-token recovery, adaptive cruise with `cruiseTiles`, reading reuse, fast sensor, token prescan, learned edge and cruise decisions when the sweep brain is loaded, labelled look rows in `settings\nxai_sweep.log`; v2.0.0: no table fallback, 1-tile feeler, short 1-2 tile recovery with undo, stop with a reason when the field colour or edges are not visible, token-format look rows) + the real screen/token wrapper for NxAI-Sweep. |
+| `lib/nxai_sweep.ahk` | Whole-field sweep controller (relative edge sensor, adaptive back-off, long-axis stripes, lateral clamp, tokens, post-token recovery, adaptive cruise with `cruiseTiles`, reading reuse, fast sensor, token prescan, learned edge and cruise decisions when the sweep brain is loaded, labelled look rows in `settings\nxai_sweep.log`; v2.0.0: no table fallback, 1-tile feeler, short 1-2 tile recovery with undo, stop with a reason when the field colour or edges are not visible, token-format look rows; v2.1.0: cruise default 3, softer calibration gates 0.06 and 40 %..125 % + 3, nearby-spot calibration retry `nxS_CalibrateNearby`, back-off covers `cruiseTiles + 1`, token chase 3.5 s) + the real screen/token wrapper for NxAI-Sweep. |
 | `lib/nxai_sweep_learn.ahk` | Loads the learned sweep brain (`lib\nxai_sweep_learned.ini`, schema 3, auto-reloads when the file changes), tokenizer (9 patch tokens + near + cov + trend = 12 tokens, vocabulary 47), dense look features, token embeddings and the 10-unit tanh MLP forward pass, P(edge), thresholds, model info text (v2.0.0). |
 | `lib/nxai_sweep_bgtrain.ahk` | Sweep brain background work: harvests `row` lines (token + dense format; old 8-feature rows are ignored) from `settings\nxai_sweep.log` into `settings\nxai_sweep_samples.tsv`, meta/score/gate, versions in `lib\nxai_sweep_versions`, Train Now (8 epochs), Use best (v2.0.0). |
 | `lib/nxai_research.ahk` | NxAI auto research (v2.0.0): reads the community wiki sitemap, Fields page, field pages, Ability Tokens, Items and Mobs pages; parses tokens, fields (color, size, flowers, bees, nectar), bees, items and mobs; writes `lib\nxai_knowledge.ini` (version 2); knowledge field lookup, due check and status text (`NxAI_ResearchRun`, `NxAI_ResearchDue`, `NxAI_KnowledgeRead`, `NxAI_KnowledgeFieldInfo`, `NxAI_KnowledgeFieldInfos`, `NxAI_ResearchInfoShort`). |
 | `lib/nxai_knowledge.ini` | Saved Bee Swarm knowledge (version 2, v2.0.0): `[meta]`, `[counts]`, `[tokens]`, `[fields]`, `[fieldinfo]`, `[bees]`, `[items]`, `[mobs]`; refreshed by the hidden worker; read offline and used by Field View, sweep plans and AI Gather. |
 | `tools/nxai_research.ahk` | Manual research run (same code as the worker); report in `settings/nxai_research.log`; exit code 0 = updated, 2 = failed. |
-| `lib/nxai_gather.ahk` | AI Gather: hive checks, field scoring and the Farm field choice (model fields, researched wiki fields and full wiki names; researched-only fields are opt-in and Auto stays on model fields), slot 1 setup, slot snapshot/restore, start/report; `NxAI_WalkReturnOn()` and `NxAI_AtHive()` helpers (v2.0.0). |
+| `lib/nxai_gather.ahk` | AI Gather: hive checks, field scoring and the Farm field choice (model fields, researched wiki fields and full wiki names; researched-only fields are opt-in and Auto stays on model fields), slot 1 setup, slot snapshot/restore, start/report; `NxAI_WalkReturnOn()` and `NxAI_AtHive()` helpers (v2.0.0); v2.1.0: `NxAI_BoostBarCapture` (one top-bar grab for all boost checks), `NxAI_NoteSweepFail` / `NxAI_AvoidActive` (block a field for 10 minutes after two failed sweep cycles in a row), `NxAI_PickFromDataCore` (avoid list). |
 | `lib/nxai_bgtrain.ahk` | Background training: worker start/stop, hidden capture, sampling, auto labels, gate, versions, Use best, UI labels. |
 | `lib/nxai_ui.ahk` | NxAI tab controls and button handlers (Farm field, AI Gather, Train in background, Train Now, Use best, Watch sweep screen, ...). |
 | `tools/nxai_train.ahk` | Offline trainer for `lib/nxai_learned.ini` (6,000 generated samples + 600 hard holdout; optional real sample file mixed in with a 3:1 train/validation split). |

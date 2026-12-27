@@ -8,17 +8,18 @@
 ;   - every stripe tile and every side-step tile is guarded, side edges flip the side-step
 ;     direction, and the corner is covered lane by lane;
 ;   - every look it checks the screen with a fast sensor (reusable screen buffer, 1,550 samples
-;     instead of the 4,800-sample report scan) and moves 2 tiles per look deep inside the
-;     field (1 tile near the measured edge or when the flower signal weakens);
+;     instead of the 4,800-sample report scan) and moves 3 tiles per look (cruiseTiles) inside
+;     the field (1 tile near the measured edge or when the flower signal weakens);
 ;   - at most every tokenMinMs (default 1.0 s, not on every look) it runs a token check for
 ;     wild tokens: first a cheap colour prescan, then the full token scan only when the prescan
 ;     finds token-coloured pixels. A found token is collected, then the edges are measured
 ;     again from the new spot and the sweep goes on;
 ;   - if the colour sensor cannot see the field edges, it undoes its short calibration
-;     moves and stops the cycle (no blind table walk into walls). After two failed starts
-;     in a row it writes settings\xai_sweep_stop.flag; the main gather loop then stops that
-;     gather cycle and resets for a fresh travel to the field. When the bag is full it
-;     walks back to the hive, then resets before the next gather cycle.
+;     moves and tries nearby spots (3 tiles forward, back, left, right) before it stops the
+;     cycle (no blind table walk into walls). After two failed starts in a row it writes
+;     settings\xai_sweep_stop.flag; the main gather loop then stops that gather cycle and
+;     resets for a fresh travel to the field. When the bag is full it walks back to the
+;     hive, then resets before the next gather cycle.
 ; If the watch is off (or the NxAI files are missing), the old open-loop sweep below runs.
 ;
 ; nxSweepLen  = planned stripe length in tiles (search limit for the edge calibration)

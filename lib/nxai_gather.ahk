@@ -35,6 +35,9 @@ your bee species or bee levels; that is not shown on the normal game screen.
 ; Last field picked by AI Gather (for the +6% stay bonus) and slot-1 backup (Map) for restore.
 global NxAI_LastPick := ""
 global NxAISlotBackup := ""
+; AI Gather sweep-failure memory: a field that failed two sweep cycles in a row is skipped
+; for 10 minutes (lower field name -> A_TickCount limit) so the next cycle tries another field.
+global NxAI_AvoidFields := Map(), NxAI_FailField := "", NxAI_FailCount := 0
 
 ; True while AI Gather mode is on (set by the AI Gather button, cleared by the normal Start button/Stop).
 NxAI_AIGatherOn() {
@@ -105,6 +108,57 @@ NxAI_GatherAtHive() {
 	}
 }
 
+; Captures the top-bar buff strip once for the field boost checks in NxAI_GatherFacts.
+; The caller disposes the bitmap. Returns 0 when Roblox is not open or the capture failed.
+NxAI_BoostBarCapture() {
+	global windowX, windowY, windowWidth, windowHeight
+	try {
+		hwnd := GetRobloxHWND()
+		if !hwnd
+			return 0
+		GetRobloxClientPos(hwnd)
+		pBM := Gdip_BitmapFromScreen(windowX "|" windowY + GetYOffset(hwnd) + 36 "|" windowWidth "|" 38)
+		if !pBM || (pBM = -1) || (pBM = -2)
+			return 0
+		return pBM
+	} catch {
+		return 0
+	}
+}
+
+; Records a gather cycle that ended with "NxAI Sweep Failed" (called by the main gather loop).
+; Two failed sweep cycles in a row on the same field block that field in AI Gather for
+; 10 minutes, so the next cycle tries another field instead of repeating the same trip.
+; Returns 1 when the field was blocked.
+NxAI_NoteSweepFail(field) {
+	global NxAI_AvoidFields, NxAI_FailField, NxAI_FailCount
+	f := StrLower(Trim(field))
+	if (f = "")
+		return 0
+	if (f != NxAI_FailField)
+		NxAI_FailField := f, NxAI_FailCount := 0
+	NxAI_FailCount += 1
+	if (NxAI_FailCount < 2)
+		return 0
+	NxAI_AvoidFields[f] := A_TickCount + 600000
+	NxAI_FailField := "", NxAI_FailCount := 0
+	return 1
+}
+
+; Drops expired avoid entries and returns the avoid Map (lower field name -> tick limit).
+NxAI_AvoidActive() {
+	global NxAI_AvoidFields
+	now := A_TickCount
+	del := []
+	for k, exp in NxAI_AvoidFields {
+		if (now >= exp)
+			del.Push(k)
+	}
+	for k in del
+		NxAI_AvoidFields.Delete(k)
+	return NxAI_AvoidFields
+}
+
 ; Collects the hive/account facts for AI Gather. scanScreen=0 skips Roblox screen checks (tests).
 ;
 ; Returns a Map: bees, slot, bag, current, currentBoosted, mondoHour, atHive, hasRoblox,
@@ -156,12 +210,19 @@ NxAI_GatherFacts(scanScreen := 1) {
 	if !hasRbx
 		return facts
 	facts["atHive"] := NxAI_GatherAtHive()
-	; Field boosts shown in the top bar (image search on the HUD strip).
+	; Field boosts shown in the top bar (image search on the HUD strip). One screen grab for
+	; all fields instead of one grab per field (v2.1.0).
+	pBMBar := NxAI_BoostBarCapture()
 	for name, raw in NxAI_IniSection(NxAI_ModelPath(), "fields") {
 		isBoosted := 0
-		try isBoosted := nm_fieldBoostCheck(name, 1)
+		try isBoosted := nm_fieldBoostCheck(name, 1, pBMBar)
 		if isBoosted
 			boosted[StrLower(name)] := name
+	}
+	try {
+		if pBMBar
+			Gdip_DisposeImage(pBMBar)
+	} catch {
 	}
 	; Quick look at the current view with NxAI Field View.
 	try {
@@ -202,29 +263,41 @@ NxAI_GatherFieldChoice() {
 
 ; Pure field picker with the user's choice (no screen access) so it can be tested.
 ; chosen = "Auto" (or "") for the best field, or a field name to farm that field instead.
-NxAI_PickWithChoice(fieldList, chosen, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick := "") {
+; avoidMap (optional) = Map of lower field names that AI Gather skips for a while (after
+; repeated sweep failures) when another unlocked field is available.
+NxAI_PickWithChoice(fieldList, chosen, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick := "", avoidMap := "") {
 	ch := Trim(chosen)
 	if (ch != "" && StrLower(ch) != "auto" && StrLower(ch) != "auto (best field)") {
-		for f in fieldList {
-			if (StrLower(f["name"]) = StrLower(ch)) {
-				why := "your chosen field"
-				if (f.Has("wikiOnly") && f["wikiOnly"])
-					why .= " (from researched wiki knowledge)"
-				zone := f["zone"] + 0
-				if (zone > bees)
-					why .= " (needs " zone " bees; check HiveBees in Settings > Hive)"
-				return {field: f["name"], score: 0, rows: [], whyText: why, chosen: 1}
+		if !(IsObject(avoidMap) && avoidMap.Has(StrLower(ch))) {
+			for f in fieldList {
+				if (StrLower(f["name"]) = StrLower(ch)) {
+					why := "your chosen field"
+					if (f.Has("wikiOnly") && f["wikiOnly"])
+						why .= " (from researched wiki knowledge)"
+					zone := f["zone"] + 0
+					if (zone > bees)
+						why .= " (needs " zone " bees; check HiveBees in Settings > Hive)"
+					return {field: f["name"], score: 0, rows: [], whyText: why, chosen: 1}
+				}
 			}
 		}
 	}
-	return NxAI_PickFromData(fieldList, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick)
+	return NxAI_PickFromData(fieldList, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick, avoidMap)
 }
 
 ; Pure field picker (no screen access) so it can be tested.
 ; fieldList = Array of Maps with name, w, h, zone. boosted/planters = Map (lower field name -> value).
 ; lastPick (optional) = the previous AI Gather pick; it gets a small stay bonus (+6%).
+; avoidMap (optional) = Map of lower field names to skip when another unlocked field exists.
 ; Returns {field, score, rows (sorted best first)}.
-NxAI_PickFromData(fieldList, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick := "") {
+NxAI_PickFromData(fieldList, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick := "", avoidMap := "") {
+	res := NxAI_PickFromDataCore(fieldList, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick, avoidMap)
+	if (res.field = "" && IsObject(avoidMap) && avoidMap.Count > 0)
+		return NxAI_PickFromDataCore(fieldList, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick, "")
+	return res
+}
+
+NxAI_PickFromDataCore(fieldList, bees, boosted, planters, currentField, currentBoosted, mondoHour, lastPick, avoidMap) {
 	best := "", bestScore := -1, rows := []
 	cur := StrLower(currentField)
 	last := (lastPick = "") ? "" : StrLower(lastPick)
@@ -236,10 +309,13 @@ NxAI_PickFromData(fieldList, bees, boosted, planters, currentField, currentBoost
 		zone := f["zone"] + 0
 		if (zone > bees)
 			continue
+		low := StrLower(f["name"])
+		; A field that failed repeated sweep cycles is skipped while another field exists.
+		if IsObject(avoidMap) && avoidMap.Has(low)
+			continue
 		area := f["w"] * f["h"]
 		score := area * (1 + zone * 0.04)
 		why := []
-		low := StrLower(f["name"])
 		if boosted.Has(low) {
 			score *= 1.6
 			why.Push("field boost")
@@ -323,7 +399,7 @@ NxAI_GatherPickField(scanScreen := 1, chosenOverride := "") {
 	chosen := Trim(chosenOverride)
 	if (chosen = "")
 		chosen := NxAI_GatherFieldChoice()
-	res := NxAI_PickWithChoice(fieldList, chosen, facts["bees"], facts["boosted"], planterMap, facts["current"], facts["currentBoosted"], facts["mondoHour"], lastPick)
+	res := NxAI_PickWithChoice(fieldList, chosen, facts["bees"], facts["boosted"], planterMap, facts["current"], facts["currentBoosted"], facts["mondoHour"], lastPick, NxAI_AvoidActive())
 	res.facts := facts
 	whyText := ""
 	if (res.HasProp("chosen") && res.chosen) {
@@ -339,6 +415,9 @@ NxAI_GatherPickField(scanScreen := 1, chosenOverride := "") {
 			whyText := "biggest high-tier field unlocked by your hive"
 		if (res.rows.Length > 1)
 			whyText .= ". Next best: " res.rows[2].name
+		; The chosen field was skipped for a while after repeated sweep failures.
+		if (chosen != "" && StrLower(chosen) != "auto" && StrLower(chosen) != "auto (best field)" && StrLower(res.field) != StrLower(chosen))
+			whyText .= ". " chosen " skipped for a while after repeated sweep failures"
 	}
 	res.whyText := whyText
 	if (res.field != "")

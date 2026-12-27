@@ -129,7 +129,7 @@ OnMessage(0x5560, nm_copyDebugLog)
 OnMessage(0x0020, nm_WM_SETCURSOR)
 
 ; set version identifier
-VersionID := "2.0.0"
+VersionID := "2.1.0"
 
 ; NxAI full-field sweep geometry for the current gather (set by nm_NxAIApplyPlan)
 NxSweepLen := 0, NxSweepStep := 0
@@ -15032,10 +15032,12 @@ nm_AutoFieldBoost(fieldName){
 		return
 	}
 }
-nm_fieldBoostCheck(fieldName, variant:=0){
+nm_fieldBoostCheck(fieldName, variant:=0, pBMPre:=0){
 
 	GetRobloxClientPos(hwnd:=GetRobloxHWND())
-	pBMScreen:=Gdip_BitmapFromScreen(windowX "|" windowY + GetYOffset(hwnd) + 36 "|" windowWidth "|" 38)
+	; v2.1.0: NxAI AI Gather captures the top-bar strip once and passes it in (pBMPre);
+	; that bitmap belongs to the caller and is not disposed here.
+	pBMScreen:=pBMPre ? pBMPre : Gdip_BitmapFromScreen(windowX "|" windowY + GetYOffset(hwnd) + 36 "|" windowWidth "|" 38)
 	loop Floor(windowWidth/38) ; flooring because you won't have half of an icon
 	{ 
 		ico:=(A_Index-1)*38
@@ -15050,12 +15052,14 @@ nm_fieldBoostCheck(fieldName, variant:=0){
 				&& ((p & 0x00FF00 >= 0x00a400) && (p & 0x00FF00 <= 0x00cd00))
 				&& ((p & 0x0000FF >= 0x00003a) && (p & 0x0000FF <= 0x000063)) 
 				{
-					Gdip_DisposeImage(pBMScreen)
+					if !pBMPre
+						Gdip_DisposeImage(pBMScreen)
 					return 1 ; booster
 				}	
 		}
 	}
-	Gdip_DisposeImage(pBMScreen)
+	if !pBMPre
+		Gdip_DisposeImage(pBMScreen)
 	return 0
 
 }
@@ -18091,6 +18095,9 @@ nm_GoGather(){
 				if (FileExist("settings\xai_sweep_stop.flag")) {
 					try FileDelete "settings\xai_sweep_stop.flag"
 					nm_setStatus("Warning", "NxAI-Sweep failed: field not visible")
+					; AI Gather skips this field for 10 minutes after two failed cycles in a row,
+					; so the next cycle farms another field instead of repeating the same trip.
+					try NxAI_NoteSweepFail(FieldName)
 					interruptReason := "NxAI Sweep Failed"
 					break
 				}

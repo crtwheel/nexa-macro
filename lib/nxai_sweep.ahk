@@ -133,6 +133,24 @@ v2.0.0 tokenized sweep brain
      settings\xai_sweep_stop.flag, and the main gather loop stops that gather cycle at once
      instead of retrying the sweep every few seconds.
 
+v2.1.0 active sweep
+------------------
+ 18. The watch moves more and gives up less (v2.1.0):
+     - cruise (model key [sweep] cruiseTiles, default now 3) also runs when the fixed rule
+       says the player is clearly inside the field (near >= 0.05, cov >= 0.03, near >= 72 %
+       of the lane average, cov >= 55 % of the leg's best coverage) and the sweep brain only
+       blocks it on a strong edge suspicion (P(edge) >= 0.50). Edge back-off covers at least
+       cruiseTiles + 1 tiles, so a cruise step that lands past an edge still steps back onto
+       the field;
+     - calibration needs less flower colour (0.06 instead of 0.085) and the field-size
+       sanity gate is wider (40 %..125 % + 3 tiles instead of 45 %..+ 2 tiles), so noisy
+       live readings do not fail calibration at the arrival spot;
+     - if calibration still fails, the watch undoes the calibration moves and tries nearby
+       spots (3 tiles forward, back, left, right) before it stops with "field edges not
+       visible";
+     - a token chase in the sweep is capped at 3.5 s (was 6 s) before the edges are measured
+       again.
+
 Pattern API:
   NxAI_SweepStart(fieldName, fwdKey, backKey, leftKey, rightKey, lenBase, step, startLoc := "") -> 1 watching, 0 off
   NxAI_SweepRun(reps, lenBase, step)  -> 1 handled, 0 stopped by fail-safe, -1 watch not active
@@ -213,7 +231,7 @@ nxS_Cfg() {
 	c := {}
 	c.backoff := nxS_ModelNum("backoff", 4)
 	c.tokenMs := nxS_ModelNum("tokenMinMs", 1000)
-	c.cruise := nxS_ModelNum("cruiseTiles", 2)
+	c.cruise := nxS_ModelNum("cruiseTiles", 3)
 	c.useModel := (nxS_ModelNum("useModel", 1) != 0) ? 1 : 0
 	c.backoff := Max(2, Min(6, Round(c.backoff)))
 	c.cruise := Max(1, Min(4, Round(c.cruise)))
@@ -500,16 +518,19 @@ nxS_Leg(st, dirKey, limit, probeFn, moveFn, tokenFn, allowToken := 1) {
 		remain := limit - walked
 		if (st.cruise >= 2 && walked >= 1) {
 			avgNow := nxS_RollAvg(st)
+			; clearly inside the field: flowers around the player, a steady lane signal and
+			; nearly the best coverage of this leg (so the step slows to 1 tile near an edge)
+			strongIn := (sCur.near >= 0.05 && sCur.cov >= 0.03 && sCur.near >= avgNow * 0.72 && sCur.cov >= covPeak * 0.55) ? 1 : 0
 			cruiseOK := 0
 			if (st.useModel) {
 				pC := -1
 				try pC := NxSw_Prob(nxS_Look(st, sCur, walked, limit, lastStep, avgNow, covPeak))
 				if (pC >= 0)
-					cruiseOK := (pC <= NxSw_CruiseMax()) ? 1 : 0
-				else if (remain >= 5 && sCur.near >= 0.20 && avgNow >= 0.10 && sCur.near >= avgNow * 0.65)
-					cruiseOK := 1
-			} else if (remain >= 5 && sCur.near >= 0.20 && avgNow >= 0.10 && sCur.near >= avgNow * 0.65)
-				cruiseOK := 1
+					cruiseOK := (pC <= NxSw_CruiseMax() || (strongIn && pC < 0.50)) ? 1 : 0
+				else
+					cruiseOK := strongIn
+			} else
+				cruiseOK := strongIn
 			if (cruiseOK && remain >= 5)
 				step := Min(st.cruise, remain - 3)
 		}
@@ -571,7 +592,7 @@ nxS_Leg(st, dirKey, limit, probeFn, moveFn, tokenFn, allowToken := 1) {
 				res.edge := 1, st.edges += 1
 				; Adaptive back-off: step inside up to 4 tiles until the flower signal recovers
 				; to a fixed share of the best field reading (not just the local lane average).
-				maxBo := Max(2, Integer(nxS_Cfg().backoff))
+				maxBo := Max(Max(2, Integer(nxS_Cfg().backoff)), st.cruise + 1)
 				loop maxBo {
 					if (walked <= 0 || opp = "")
 						break
@@ -753,8 +774,9 @@ nxS_CalibrateAxis(st, keyA, keyB, limit, probeFn, moveFn, logArr) {
 		return res
 	}
 	; Too little flower signal to read edges reliably: stop calibration (calibration moves
-	; are undone by the caller, so this only costs the small feeler moves).
-	if (Max(s0.near, s0.cov, sA.near, sA.cov, sB.near, sB.cov) < 0.085) {
+	; are undone by the caller, so this only costs the small feeler moves). v2.1.0: 0.06
+	; (was 0.085), so sparse or dim live views can still be calibrated.
+	if (Max(s0.near, s0.cov, sA.near, sA.cov, sB.near, sB.cov) < 0.06) {
 		res.blind := 1
 		return res
 	}
@@ -821,11 +843,13 @@ nxS_CalibrateBoth(st, probeFn, moveFn, logArr) {
 		return res
 	}
 	; Sanity gate with the field size table (either camera orientation). A collapsed or
-	; oversized measurement means the colour sensor cannot see the edges -> table fallback.
+	; clearly oversized measurement means the colour sensor cannot see the edges. v2.1.0:
+	; wider limits (40 %..125 % + 3 tiles, was 45 %..+ 2 tiles) so noisy live spans do not
+	; fail calibration; the sweep still stops every stripe at the real edge.
 	if (st.fieldW >= 2 && st.fieldH >= 2) {
 		fw := st.fieldW, fh := st.fieldH
-		okDef := (calF.span >= 0.45 * fh && calF.span <= fh + 2 && calL.span >= 0.45 * fw && calL.span <= fw + 2)
-		okSwp := (calF.span >= 0.45 * fw && calF.span <= fw + 2 && calL.span >= 0.45 * fh && calL.span <= fh + 2)
+		okDef := (calF.span >= 0.40 * fh && calF.span <= fh * 1.25 + 3 && calL.span >= 0.40 * fw && calL.span <= fw * 1.25 + 3)
+		okSwp := (calF.span >= 0.40 * fw && calF.span <= fw * 1.25 + 3 && calL.span >= 0.40 * fh && calL.span <= fh * 1.25 + 3)
 		if (!okDef && !okSwp) {
 			res.blind := 1
 			return res
@@ -852,6 +876,49 @@ nxS_CalibrateBoth(st, probeFn, moveFn, logArr) {
 	}
 	res.ok := 1
 	return res
+}
+
+; v2.1.0: tries nearby spots when calibration fails at the arrival spot (for example a
+; corner or a spot just outside the field). Moves 3 tiles forward, back, left, right one at
+; a time and calibrates from each spot that shows flowers around the player; walks back
+; after a miss. Returns 1 when a spot calibrated (cal holds the result and the player stays
+; where that calibration ended), -1 on a failed move or screen capture, 0 when no nearby
+; spot worked (the player is back at the failed start spot).
+nxS_CalibrateNearby(st, probeFn, moveFn, &cal) {
+	dirs := [st.keys["fwd"], st.keys["back"], st.keys["left"], st.keys["right"]]
+	dist := 3
+	for k in dirs {
+		if (k = "")
+			continue
+		st.lastSense := ""
+		if !nxS_Move(k, dist, moveFn) {
+			st.reason := "move key failed"
+			return -1
+		}
+		pre := nxS_ProbeAvg(st, probeFn, 1)
+		okSpot := 0
+		if IsObject(pre) {
+			nxS_UpdateSense(st, pre)
+			okSpot := nxS_NearFlowers(pre)
+		}
+		if okSpot {
+			trialLog := []
+			cal := nxS_CalibrateBoth(st, probeFn, moveFn, trialLog)
+			if cal.ok
+				return 1
+			if cal.aborted
+				return -1
+			st.lastSense := ""
+			nxS_UndoMoves(st, trialLog, moveFn)
+		}
+		; back to the failed start spot, then try the next side
+		st.lastSense := ""
+		if !nxS_Move(nxS_Opposite(st, k), dist, moveFn) {
+			st.reason := "move key failed"
+			return -1
+		}
+	}
+	return 0
 }
 
 ; ---------------------------------------------------------------------------
@@ -911,8 +978,17 @@ nxS_Run(st, maxStripes, probeFn, moveFn, tokenFn) {
 			return res
 		}
 		st.pendingToken := 0
-		res.aborted := 1, res.reason := "field edges not visible"
-		return res
+		; v2.1.0: the arrival spot can be a corner or just outside the field. Try nearby
+		; spots (3 tiles each way) before stopping, so one bad spot does not end the cycle.
+		nearRes := nxS_CalibrateNearby(st, probeFn, moveFn, &cal)
+		if (nearRes < 0) {
+			res.aborted := 1, res.reason := (st.reason != "" ? st.reason : "calibration stopped")
+			return res
+		}
+		if (!nearRes) {
+			res.aborted := 1, res.reason := "field edges not visible"
+			return res
+		}
 	}
 	longKey := cal.longKey, latKey := cal.latKey, latKey0 := cal.latKey
 	span := cal.span, latSpan := cal.latSpan
@@ -1150,7 +1226,8 @@ nxS_SendMove(key, tiles) {
 
 nxS_CollectNow(st) {
 	collected := 0
-	try collected := NxAI_CollectTokens(6000, 0, st.field)
+	; v2.1.0: token chase capped at 3.5 s (was 6 s) so the sweep goes on sooner.
+	try collected := NxAI_CollectTokens(3500, 0, st.field)
 	catch
 		collected := 0
 	st.tokenAt := A_TickCount
