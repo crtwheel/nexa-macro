@@ -3,7 +3,8 @@ Nexa Macro - NxAI core: model access, settings, screen capture and pixel helpers
 
 NxAI is Nexa Macro's local Bee Swarm Simulator vision engine. It runs on the CPU with
 the Windows OCR engine and a small INI model file (lib\nxai_model.ini, a few KB).
-It needs no GPU, no download and no external program.
+It needs no GPU, no download and no external program. The core works offline; auto
+research (lib\nxai_research.ahk) uses the internet by default every 7 days.
 
 This file is part of Nexa Macro. Our source code will always be open and available.
 
@@ -141,7 +142,10 @@ NxAI_Fields() {
 }
 
 ; Case-insensitive lookup of a field in the model. Returns a Map or "" when unknown.
-; Map keys: name, w, h, color, zone, arriveX, arriveY
+; Falls back to the researched wiki field table (lib\nxai_knowledge.ini [fieldinfo]) for
+; fields that are not in the model table (for example Ant or the brick fields).
+; Map keys: name, w, h, color, zone, arriveX, arriveY (wiki fallback adds flowers, nectar,
+; wikiOnly, source).
 NxAI_FieldInfo(fieldName) {
 	name := Trim(fieldName)
 	if (name = "")
@@ -154,8 +158,15 @@ NxAI_FieldInfo(fieldName) {
 			break
 		}
 	}
-	if (raw = "")
+	if (raw = "") {
+		try {
+			kb := NxAI_KnowledgeFieldInfo(name)
+			if IsObject(kb)
+				return kb
+		} catch {
+		}
 		return ""
+	}
 	parts := StrSplit(raw, ",")
 	if (parts.Length < 4)
 		return ""

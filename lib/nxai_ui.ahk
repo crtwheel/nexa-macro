@@ -31,8 +31,24 @@ NxAI_BuildTab(TabCtrl, GuiObj) {
 	GuiObj.SetFont("s8 cDefault Norm", "Tahoma")
 	GuiObj.Add("Text", "x12 y152 w66 +BackgroundTrans", "Farm field:")
 	fieldChoices := ["Auto (best field)"]
-	for name, raw in NxAI_IniSection(NxAI_ModelPath(), "fields")
+	seenChoice := Map(), seenChoice.CaseSense := "Off"
+	for name, raw in NxAI_IniSection(NxAI_ModelPath(), "fields") {
 		fieldChoices.Push(name)
+		seenChoice[StrLower(name)] := 1
+	}
+	; Researched wiki fields that are not in the model table (lib\nxai_knowledge.ini).
+	try {
+		for kb in NxAI_KnowledgeFieldInfos(1) {
+			if !IsObject(kb) || kb["w"] < 2 || kb["h"] < 2
+				continue
+			nm := kb["name"]
+			if (nm = "" || seenChoice.Has(StrLower(nm)))
+				continue
+			seenChoice[StrLower(nm)] := 1
+			fieldChoices.Push(nm)
+		}
+	} catch {
+	}
 	GuiObj.Add("DropDownList", "x80 y149 w158 vNxAIGatherField", fieldChoices).OnEvent("Change", nm_NxAIGatherFieldChanged)
 	GuiObj.SetFont("w700")
 	GuiObj.Add("Button", "x12 y172 w226 h24 vNxAIGatherButton", "AI Gather").OnEvent("Click", nm_NxAIGather)

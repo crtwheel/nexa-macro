@@ -179,7 +179,8 @@ NxAI_GatherFacts(scanScreen := 1) {
 }
 
 ; "Farm field" choice from the NxAI tab: "Auto" or a known field name (canonical spelling).
-; An empty or unknown value falls back to "Auto", so the tab and AI Gather always agree.
+; Accepts model fields, researched wiki fields (lib\nxai_knowledge.ini) and full wiki names
+; ("Blue Flower Field" -> "Blue Flower"). An empty or unknown value falls back to "Auto".
 NxAI_GatherFieldChoice() {
 	choice := ""
 	try choice := Trim(NxAI_Get("GatherField", "Auto"))
@@ -188,6 +189,12 @@ NxAI_GatherFieldChoice() {
 	for name, raw in NxAI_IniSection(NxAI_ModelPath(), "fields") {
 		if (StrLower(name) = StrLower(choice))
 			return name
+	}
+	try {
+		kb := NxAI_KnowledgeFieldInfo(choice)
+		if IsObject(kb) && kb["w"] >= 2 && kb["h"] >= 2
+			return kb["name"]
+	} catch {
 	}
 	return "Auto"
 }
@@ -200,6 +207,8 @@ NxAI_PickWithChoice(fieldList, chosen, bees, boosted, planters, currentField, cu
 		for f in fieldList {
 			if (StrLower(f["name"]) = StrLower(ch)) {
 				why := "your chosen field"
+				if (f.Has("wikiOnly") && f["wikiOnly"])
+					why .= " (from researched wiki knowledge)"
 				zone := f["zone"] + 0
 				if (zone > bees)
 					why .= " (needs " zone " bees; check HiveBees in Settings > Hive)"
@@ -219,6 +228,10 @@ NxAI_PickFromData(fieldList, bees, boosted, planters, currentField, currentBoost
 	cur := StrLower(currentField)
 	last := (lastPick = "") ? "" : StrLower(lastPick)
 	for f in fieldList {
+		; Researched-only fields (for example Ant or brick fields) are opt-in: they are
+		; available as a chosen Farm field, but Auto still picks from the model table.
+		if (f.Has("wikiOnly") && f["wikiOnly"])
+			continue
 		zone := f["zone"] + 0
 		if (zone > bees)
 			continue
@@ -280,10 +293,27 @@ NxAI_GatherPickField(scanScreen := 1, chosenOverride := "") {
 	global NxAI_LastPick
 	facts := NxAI_GatherFacts(scanScreen)
 	fieldList := []
+	knownModel := Map(), knownModel.CaseSense := "Off"
 	for name, raw in NxAI_IniSection(NxAI_ModelPath(), "fields") {
 		info := NxAI_FieldInfo(name)
-		if IsObject(info)
+		if IsObject(info) {
 			fieldList.Push(info)
+			knownModel[StrLower(info["name"])] := 1
+		}
+	}
+	; Add researched wiki fields that are not in the model table (chosen Farm field only).
+	try {
+		for kb in NxAI_KnowledgeFieldInfos(1) {
+			if !IsObject(kb) || kb["w"] < 2 || kb["h"] < 2
+				continue
+			nm := kb["name"]
+			if (nm = "" || knownModel.Has(StrLower(nm)))
+				continue
+			kb["wikiOnly"] := 1
+			knownModel[StrLower(nm)] := 1
+			fieldList.Push(kb)
+		}
+	} catch {
 	}
 	planterMap := Map(), planterMap.CaseSense := "Off"
 	for pf in facts["planters"]

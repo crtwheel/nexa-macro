@@ -16,18 +16,22 @@ The hidden background worker looks at the public Bee Swarm Simulator community w
 (beeswarmsimulatorwiki.com by default, [research] source in lib\nxai_model.ini) every
 [research] everyDays days and saves what it finds in lib\nxai_knowledge.ini:
 
-  [meta]    version, source, updated (yyyy-MM-dd HH:mm), page count
-  [counts]  tokens, fields, bees, items, mobs
-  [tokens]  name=ability-token section     (from the Ability Tokens page)
-  [fields]  name=1                           (field pages listed in the wiki sitemap)
-  [bees]    name=1                           (bee pages listed in the wiki sitemap)
-  [items]   name=item category               (from the Items page tables)
-  [mobs]    name=mob category                (from the Mobs page tables)
+  [meta]      version, source, updated (yyyy-MM-dd HH:mm), page count
+  [counts]    tokens, fields, bees, items, mobs
+  [tokens]    name=ability-token section       (from the Ability Tokens page)
+  [fields]    name=1                           (from the Fields page)
+  [fieldinfo] name=color,w,h,flowers,bees,nectar (from each field page)
+  [bees]      name=1                           (bee pages listed in the wiki sitemap)
+  [items]     name=item category               (from the Items page tables)
+  [mobs]      name=mob category                (from the Mobs page tables)
 
-The rest of NxAI never needs the internet: it reads the saved knowledge file offline.
-Only plain HTTPS GET requests are sent (sitemap.xml and three wiki pages); nothing about
-the user or the game is uploaded. The knowledge file ships with the macro so the first
-run works offline; the worker refreshes it automatically when it gets old.
+Auto research uses the internet by default (every 7 days) unless [research] auto=0; the
+rest of NxAI works offline with the saved knowledge file. NxAI uses [fields] and
+[fieldinfo] for Field View, sweep plans and AI Gather (extra researched fields and full
+wiki field names). Only plain HTTPS GET requests are sent (sitemap.xml, the Fields page,
+the field pages and the Ability Tokens, Items and Mobs pages); nothing about the user or
+the game is uploaded. The knowledge file ships with the macro so the first run works
+offline; the worker refreshes it automatically when it gets old.
 */
 
 ; Folder of this library file (lib).
@@ -68,7 +72,7 @@ NxAI_ResearchCfg() {
 ; Reads lib\nxai_knowledge.ini. Returns an object with the lists (Maps), counts and meta.
 NxAI_KnowledgeRead() {
 	out := {exists: 0, updated: "", source: "", pages: 0
-		, tokens: Map(), fields: Map(), bees: Map(), items: Map(), mobs: Map(), counts: Map()}
+		, tokens: Map(), fields: Map(), fieldinfo: Map(), bees: Map(), items: Map(), mobs: Map(), counts: Map()}
 	path := NxR_KnowledgePath()
 	if !FileExist(path)
 		return out
@@ -108,6 +112,8 @@ NxAI_KnowledgeRead() {
 				out.tokens[key] := val
 			case "fields":
 				out.fields[key] := val
+			case "fieldinfo":
+				out.fieldinfo[key] := val
 			case "bees":
 				out.bees[key] := val
 			case "items":
@@ -128,6 +134,61 @@ NxAI_KnowledgeRead() {
 		out.counts["items"] := out.items.Count
 	if (out.mobs.Count > 0)
 		out.counts["mobs"] := out.mobs.Count
+	return out
+}
+
+; Parses one [fieldinfo] value: color,w,h,flowers,bees,nectar. Returns a field info Map
+; like NxAI_FieldInfo (name, w, h, color, zone, arriveX, arriveY) plus flowers, nectar,
+; wikiOnly and source. Returns "" for a bad value.
+NxR_FieldInfoFromRaw(key, raw) {
+	parts := StrSplit(raw, ",")
+	if (parts.Length < 2)
+		return ""
+	color := StrLower(Trim(parts[1]))
+	if (color != "white" && color != "red" && color != "blue" && color != "mixed")
+		color := "mixed"
+	w := (parts.Length >= 3 && IsNumber(Trim(parts[2]))) ? Integer(Trim(parts[2]) + 0) : 0
+	h := (parts.Length >= 4 && IsNumber(Trim(parts[3]))) ? Integer(Trim(parts[3]) + 0) : 0
+	flowers := (parts.Length >= 5 && IsNumber(Trim(parts[4]))) ? Integer(Trim(parts[4]) + 0) : 0
+	bees := (parts.Length >= 6 && IsNumber(Trim(parts[5]))) ? Integer(Trim(parts[5]) + 0) : 0
+	nectar := (parts.Length >= 6) ? Trim(parts[6]) : ""
+	return Map("name", Trim(key), "w", w, "h", h, "color", color, "zone", bees
+		, "arriveX", 0, "arriveY", 0, "flowers", flowers, "nectar", nectar
+		, "wikiOnly", 1, "source", "wiki")
+}
+
+; Researched field lookup (lib\nxai_knowledge.ini [fieldinfo]). Accepts short model names
+; ("Blue Flower") and full wiki names ("Blue Flower Field", "Pineapple Patch"). Returns ""
+; when the knowledge file is missing or the field is not in it.
+NxAI_KnowledgeFieldInfo(name) {
+	name := Trim(name)
+	if (name = "")
+		return ""
+	k := NxAI_KnowledgeRead()
+	if !k.exists || !IsObject(k.fieldinfo) || k.fieldinfo.Count = 0
+		return ""
+	base := StrLower(NxR_FieldBaseName(name))
+	lname := StrLower(name)
+	for key, raw in k.fieldinfo {
+		if (StrLower(key) = lname || StrLower(NxR_FieldBaseName(key)) = base)
+			return NxR_FieldInfoFromRaw(key, raw)
+	}
+	return ""
+}
+
+; All researched fields with usable dimensions (w and h >= 2). Used by the Farm field list
+; and AI Gather for fields that are not in the model table. Returns an Array of Maps.
+NxAI_KnowledgeFieldInfos(usableOnly := 1) {
+	out := []
+	k := NxAI_KnowledgeRead()
+	for key, raw in k.fieldinfo {
+		info := NxR_FieldInfoFromRaw(key, raw)
+		if !IsObject(info)
+			continue
+		if (usableOnly && (info["w"] < 2 || info["h"] < 2))
+			continue
+		out.Push(info)
+	}
 	return out
 }
 
@@ -208,6 +269,14 @@ NxR_HtmlText(s) {
 	return Trim(s)
 }
 
+; Short field name used by NxAI: "Blue Flower Field" -> "Blue Flower", "Pineapple Patch" ->
+; "Pineapple", "Pine Tree Forest" -> "Pine Tree".
+NxR_FieldBaseName(s) {
+	s := Trim(RegExReplace(s, "\s+", " "))
+	s := RegExReplace(s, "i)\s+(field|patch|forest)$", "")
+	return Trim(s)
+}
+
 ; Clean one wiki entry name. Returns "" when the name is not usable as an INI key.
 NxR_CleanName(s) {
 	s := Trim(RegExReplace(s, "\s+", " "))
@@ -249,6 +318,112 @@ NxR_ParseSitemap(xml) {
 			bees.Push(NxR_SlugTitle(slug))
 	}
 	return {pages: pages, fields: fields, bees: bees}
+}
+
+; Fields page: links to field pages (/wiki/<slug>/, slug ends in -field, -patch or -forest).
+NxR_ParseFieldsIndex(html) {
+	list := [], seen := Map()
+	pos := 1
+	while RegExMatch(html, 'i)<a[^>]+href="/wiki/([a-z0-9-]+)/?"[^>]*>', &m, pos) {
+		pos := m.Pos + m.Len
+		slug := StrLower(m[1])
+		if !RegExMatch(slug, "i)-(field|patch|forest)$")
+			continue
+		if seen.Has(slug)
+			continue
+		seen[slug] := 1
+		list.Push({slug: slug, path: "/wiki/" slug "/"})
+		if (list.Length >= 40)
+			break
+	}
+	return list
+}
+
+; Text of the infobox row that follows a header label (FIELD COLOR, FIELD DIMENSIONS, ...).
+NxR_InfoboxVal(html, label) {
+	low := StrLower(html)
+	key := StrLower(label)
+	pos := 1
+	while (p := InStr(low, key, 1, pos)) {
+		after := SubStr(html, p + StrLen(key), 500)
+		if RegExMatch(after, "i)^\s*</div>\s*<div[^>]*infobox-template-row[^>]*>([\s\S]*?)</div>", &m)
+			return NxR_HtmlText(m[1])
+		pos := p + StrLen(key)
+	}
+	return ""
+}
+
+; One wiki field page: short name, color, dimensions, flower count, bee prerequisite, nectar.
+; Wiki dimensions use "height x width" (for example Sunflower Field "20 x 33" matches the
+; model table 33 wide x 20 high), so w is the second number and h is the first.
+NxR_ParseFieldPage(html) {
+	res := {ok: 0, name: "", color: "mixed", w: 0, h: 0, flowers: 0, bees: 0, nectar: ""}
+	title := ""
+	if RegExMatch(html, "i)<h1[^>]*>([\s\S]*?)</h1>", &m)
+		title := NxR_HtmlText(m[1])
+	if (title = "" && RegExMatch(html, "i)<title>([\s\S]*?)</title>", &m))
+		title := NxR_HtmlText(RegExReplace(m[1], "i)\s*\|.*$", ""))
+	name := NxR_CleanName(NxR_FieldBaseName(title))
+	if (name = "")
+		return res
+	colorRaw := StrLower(NxR_InfoboxVal(html, "FIELD COLOR"))
+	color := "mixed"
+	if (colorRaw = "white")
+		color := "white"
+	else if (colorRaw = "red")
+		color := "red"
+	else if (colorRaw = "blue")
+		color := "blue"
+	w := 0, h := 0
+	dims := NxR_InfoboxVal(html, "FIELD DIMENSIONS")
+	; Accept any separator between the two numbers (the wiki uses a multiplication sign, which
+	; WinHttp ResponseText may return as two ANSI-decoded bytes).
+	if RegExMatch(dims, "(\d+)\D+(\d+)", &dm) {
+		h := Integer(dm[1] + 0)
+		w := Integer(dm[2] + 0)
+	}
+	flowers := 0
+	fl := NxR_InfoboxVal(html, "FLOWER COUNT")
+	if RegExMatch(fl, "(\d+)", &fm)
+		flowers := Integer(fm[1] + 0)
+	bees := 0
+	pre := NxR_InfoboxVal(html, "BEE PREREQUISITES")
+	if RegExMatch(pre, "(\d+)", &bm)
+		bees := Integer(bm[1] + 0)
+	nectar := NxR_InfoboxVal(html, "NECTAR TYPE")
+	res.ok := 1, res.name := name, res.color := color, res.w := w, res.h := h
+	res.flowers := flowers, res.bees := bees, res.nectar := nectar
+	return res
+}
+
+; Downloads the Fields page and each field page. Returns an Array of parsed field Maps.
+; Never throws; a failed page is skipped and an empty list falls back to the sitemap names.
+NxR_FetchFieldPages(source) {
+	out := []
+	idx := ""
+	try idx := NxR_HttpGet(source "/wiki/fields/")
+	catch {
+		return out
+	}
+	seen := Map()
+	for p in NxR_ParseFieldsIndex(idx) {
+		html := ""
+		try html := NxR_HttpGet(source p.path)
+		catch
+			continue
+		fp := ""
+		try fp := NxR_ParseFieldPage(html)
+		catch
+			continue
+		if !IsObject(fp) || !fp.ok
+			continue
+		key := StrLower(fp.name)
+		if (key = "" || seen.Has(key))
+			continue
+		seen[key] := 1
+		out.Push(fp)
+	}
+	return out
 }
 
 ; Ability Tokens page: h3 names under the "Ability Tokens" h2 sections.
@@ -316,15 +491,38 @@ NxR_ParseTables(html) {
 	return list
 }
 
-; Builds the knowledge INI text from the downloaded pages.
-NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml) {
+; Builds the knowledge INI text from the downloaded pages. fieldPages (optional) is the
+; parsed field list from NxR_FetchFieldPages; when it is missing or too short the field
+; names from the sitemap are used (no [fieldinfo] section).
+NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages := "") {
 	sm := NxR_ParseSitemap(xml)
 	if (sm.pages < 50)
 		throw Error("sitemap has too few pages (" sm.pages ")")
-	if (sm.fields.Length < 10)
-		throw Error("sitemap lists too few fields (" sm.fields.Length ")")
 	if (sm.bees.Length < 20)
 		throw Error("sitemap lists too few bees (" sm.bees.Length ")")
+	fieldNames := [], seenF := Map(), infoLines := ""
+	if (IsObject(fieldPages)) {
+		for fp in fieldPages {
+			nm := NxR_CleanName(fp.name)
+			if (nm = "" || seenF.Has(nm))
+				continue
+			seenF[nm] := 1
+			fieldNames.Push(nm)
+			infoLines .= nm "=" fp.color "," fp.w "," fp.h "," fp.flowers "," fp.bees "," fp.nectar "`r`n"
+		}
+	}
+	if (fieldNames.Length < 10) {
+		fieldNames := [], seenF := Map(), infoLines := ""
+		for n in sm.fields {
+			nm := NxR_CleanName(NxR_FieldBaseName(n))
+			if (nm = "" || seenF.Has(nm))
+				continue
+			seenF[nm] := 1
+			fieldNames.Push(nm)
+		}
+	}
+	if (fieldNames.Length < 10)
+		throw Error("fields page has too few fields (" fieldNames.Length ")")
 	tokens := NxR_ParseTokens(tokenHtml)
 	if (tokens.Length < 20)
 		throw Error("too few tokens found (" tokens.Length ")")
@@ -335,14 +533,16 @@ NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml) {
 	if (mobs.Length < 10)
 		throw Error("too few mobs found (" mobs.Length ")")
 	now := FormatTime(A_Now, "yyyy-MM-dd HH:mm")
-	txt := "[meta]`r`nversion=1`r`nsource=" source "`r`nupdated=" now "`r`npages=" sm.pages "`r`n"
-	txt .= "`r`n[counts]`r`ntokens=" tokens.Length "`r`nfields=" sm.fields.Length "`r`nbees=" sm.bees.Length "`r`nitems=" items.Length "`r`nmobs=" mobs.Length "`r`n"
+	txt := "[meta]`r`nversion=2`r`nsource=" source "`r`nupdated=" now "`r`npages=" sm.pages "`r`n"
+	txt .= "`r`n[counts]`r`ntokens=" tokens.Length "`r`nfields=" fieldNames.Length "`r`nbees=" sm.bees.Length "`r`nitems=" items.Length "`r`nmobs=" mobs.Length "`r`n"
 	txt .= "`r`n[tokens]`r`n"
 	for t in tokens
 		txt .= t[1] "=" t[2] "`r`n"
 	txt .= "`r`n[fields]`r`n"
-	for n in sm.fields
+	for n in fieldNames
 		txt .= n "=1`r`n"
+	if (infoLines != "")
+		txt .= "`r`n[fieldinfo]`r`n" infoLines
 	txt .= "`r`n[bees]`r`n"
 	for n in sm.bees
 		txt .= n "=1`r`n"
@@ -353,7 +553,7 @@ NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml) {
 	for mb in mobs
 		txt .= mb[1] "=" mb[2] "`r`n"
 	return {text: txt, updated: now, pages: sm.pages, tokens: tokens.Length
-		, fields: sm.fields.Length, bees: sm.bees.Length, items: items.Length, mobs: mobs.Length}
+		, fields: fieldNames.Length, bees: sm.bees.Length, items: items.Length, mobs: mobs.Length}
 }
 
 ; Runs one research pass and saves lib\nxai_knowledge.ini. Never throws.
@@ -370,7 +570,8 @@ NxAI_ResearchRun(source := "") {
 		tokenHtml := NxR_HttpGet(source "/wiki/ability-tokens/")
 		itemHtml := NxR_HttpGet(source "/wiki/items/")
 		mobHtml := NxR_HttpGet(source "/wiki/mobs/")
-		b := NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml)
+		fieldPages := NxR_FetchFieldPages(source)
+		b := NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages)
 		f := FileOpen(tmp, "w", "UTF-8")
 		if !IsObject(f)
 			throw Error("cannot write " tmp)

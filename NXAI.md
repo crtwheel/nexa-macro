@@ -2,8 +2,10 @@
 
 NxAI is the local AI layer of **Nexa Macro v2.0.0**. It is built only for
 **Bee Swarm Simulator** on Roblox and runs inside Nexa Macro on any Windows 10/11
-computer. It needs **no GPU, no internet connection, no account and no extra
-download**.
+computer. It needs **no GPU, no account and no extra download**. Auto research
+uses an internet connection by default every 7 days to refresh the Bee Swarm
+knowledge file (`lib\nxai_knowledge.ini`); with `[research] auto=0` or a saved
+knowledge file, NxAI runs without the internet.
 
 ## What NxAI is
 
@@ -30,8 +32,11 @@ download**.
   holdout **98.5%** (simulated data, not live game accuracy).
 - A **Bee Swarm knowledge file** (`lib\nxai_knowledge.ini`, made by
   `lib\nxai_research.ahk`, v2.0.0): the hidden worker researches the community
-  wiki by itself every 7 days and saves 41 tokens, 19 fields, 53 bees, 174
-  items and 43 mobs for offline use.
+  wiki by itself every 7 days and saves 41 tokens, 23 fields (with color, size,
+  flower count, bee requirement and nectar from each field page), 53 bees, 174
+  items and 43 mobs. NxAI uses the researched field table for Field View, sweep
+  plans and AI Gather. Auto research uses the internet by default; the saved
+  file is read offline.
 - A **vision layer** that reads the Roblox screen with GDI+ bitmap capture and
   colour/shape analysis:
   - **Token AI** finds Honey Tokens and Treats, checks every candidate with the
@@ -111,28 +116,41 @@ full.
 - The hidden background worker refreshes a local Bee Swarm knowledge file from
   the community wiki (`[research] source`, default
   `https://beeswarmsimulatorwiki.com`) every `[research] everyDays` days (default
-  7) when `[research] auto=1` (default). It reads `sitemap.xml` (page list), the
-  Ability Tokens page, the Items page and the Mobs page with plain HTTPS GET
-  requests (`WinHttpRequest`, built in) and writes `lib\nxai_knowledge.ini`:
-  41 tokens (with their ability-token sections), 19 fields, 53 bees, 174 items
-  (with categories) and 43 mobs (with categories); 708 wiki pages seen. One run
-  takes about 1.2 s. Only plain page requests are sent; nothing about the user
-  or the game leaves the PC, and NxAI reads the saved file offline.
+  7) when `[research] auto=1` (default). **Auto research uses the internet by
+  default every 7 days**; set `[research] auto=0` to turn it off. It reads
+  `sitemap.xml` (page list), the Fields page, each field page, the Ability
+  Tokens page, the Items page and the Mobs page with plain HTTPS GET requests
+  (`WinHttpRequest`, built in) and writes `lib\nxai_knowledge.ini` (version 2):
+  41 tokens (with their ability-token sections), 23 fields with `[fieldinfo]`
+  (color, width, height, flower count, bee requirement and nectar), 53 bees, 174
+  items (with categories) and 43 mobs (with categories); 708 wiki pages seen.
+  One run takes about 2.4 s. Only plain page requests are sent; nothing about
+  the user or the game leaves the PC, and NxAI reads the saved file offline.
+- **What NxAI uses from the knowledge file**: `NxAI_FieldInfo` keeps the model
+  table first and falls back to researched `[fieldinfo]` for fields the model
+  does not have (for example `Ant`, `Hub` and the four brick fields). Field View
+  uses the researched flower color, sweep plans use the researched dimensions,
+  and AI Gather / the Farm field list accept researched fields and full wiki
+  names (`Blue Flower Field` -> `Blue Flower`, `Ant Field` -> `Ant`). Researched-
+  only fields are opt-in: Auto still picks from the model table. Tokens, bees,
+  items and mobs are lookup data; token detection and scoring are unchanged.
 - `tools\nxai_research.ahk` runs the same research by hand and appends the
   report to `settings\nxai_research.log`. A failed run (no network, changed site)
   keeps the old knowledge file and records the error; one attempt is made per
   period.
-- `NxAI_KnowledgeRead()`, `NxAI_ResearchInfoShort()`, `NxAI_ResearchDue()` and
-  `NxAI_ResearchRun()` are in `lib\nxai_research.ahk`. The NxAI tab training
-  label shows the knowledge counts and the auto research state; the worker
-  writes `researchLastTry` and `researchResult` to `settings\nxai_bgtrain.ini`.
-- This is a knowledge list for the macro, not a chatbot: it does not yet feed
-  new token detectors or scoring rules by itself.
+- `NxAI_KnowledgeRead()`, `NxAI_KnowledgeFieldInfo()`,
+  `NxAI_KnowledgeFieldInfos()`, `NxAI_ResearchInfoShort()`,
+  `NxAI_ResearchDue()` and `NxAI_ResearchRun()` are in `lib\nxai_research.ahk`.
+  The NxAI tab training label shows the knowledge counts and the auto research
+  state; the worker writes `researchLastTry` and `researchResult` to
+  `settings\nxai_bgtrain.ini`.
+- This is a knowledge list for the macro, not a chatbot: the researched fields
+  drive Field View, sweep plans and AI Gather, not a text chat.
 
 ### 5. Offline checks (temp sandbox, no live Roblox input)
 
-- Main script, hidden worker, sweep trainer and background trainer `/validate`
-  returned 0.
+- Main script, hidden worker, sweep trainer, background trainer and research tool
+  `/validate` returned 0.
 - Trainer: 1,366 generated rows, 755 hard rows, 17 s wall (15 s training), targets
   met (`mastery=1`, rounds 0).
 - Model loader: schema-3 model ready, 592 weights (embed 141, w1 430, b1 10, w2 10),
@@ -154,14 +172,25 @@ full.
 - Hidden worker in the sandbox: started, wrote pid/state (`sweepSamples` 103,
   `sweepMastery` 1), capture attempts failed gracefully without Roblox, the stop flag
   ended it with exit code 0 and removed the pid/stop files.
-- Auto research (sandbox copy, live network): 41 tokens, 19 fields, 53 bees, 174
-  items and 43 mobs from 708 wiki pages in 1.2 s; knowledge read-back counts and
-  sample entries correct (`Bomb`, `Honey Gift`, `Blue Flower Field`, `Basic Bee`,
-  `Scooper`, `Ladybug`); `NxAI_ResearchDue` fresh = 0, old stamp = 1, bad stamp
-  uses the file date, `everyDays` clamped; a bad host failed cleanly and kept
-  the old file; the hidden worker with old knowledge refreshed it by itself
-  (`researchLastTry` and `researchResult` in the worker state; the process
-  exited when the stop flag was set).
+- Auto research (sandbox copy, live network): 41 tokens, 23 fields, 53 bees, 174
+  items and 43 mobs from 708 wiki pages in 2.4 s; `[fieldinfo]` has color, size,
+  flower count, bee requirement and nectar for each field (for example Blue
+  Flower=blue,17,43,731,0,Refreshing Nectar; Ant=mixed,12,32,384,20,Invigorating
+  Nectar); knowledge read-back counts and sample entries correct (`Bomb`, `Honey
+  Gift`, `Blue Flower Field`, `Basic Bee`, `Scooper`, `Ladybug`);
+  `NxAI_ResearchDue` fresh = 0, old stamp = 1, bad stamp uses the file date,
+  `everyDays` clamped; a bad host failed cleanly and kept the old file; the
+  hidden worker with old knowledge refreshed it by itself to version 2 with 23
+  fields and `[fieldinfo]` (`researchLastTry` and `researchResult` in the worker
+  state; the process exited when the stop flag was set).
+- Researched knowledge use check: 44 of 44 passed. `NxAI_FieldInfo` keeps model
+  fields and falls back to wiki fields (Ant, Blue Brick, Red Brick, White Brick,
+  Mixed Brick); `NxAI_FieldPlan("Ant")` returns an NxAI-Sweep plan; `nxF_Mode`
+  uses the researched colors; a field scan on a synthetic bitmap reports
+  `Ant (mixed flowers)`; the Farm field choice accepts `Ant Field`, `Blue Brick
+  Field` and `Blue Flower Field` (maps to model `Blue Flower`), rejects `Hub
+  Field` without dimensions, Auto stays on model fields, and an old knowledge
+  file without `[fieldinfo]` still works with the model table.
 - Gather helpers: `NxAI_WalkReturnOn()` true for NxAI-Sweep with FieldView on or AI
   Gather on, false for other patterns / NxAI off; `NxAI_AtHive()` follows the hive
   prompt check and returns 0 without Roblox.
@@ -928,7 +957,7 @@ Research settings in `lib\nxai_model.ini`, section `[research]`:
 | --- | --- | --- |
 | `auto` | `1` | 1 = the hidden worker refreshes the Bee Swarm knowledge file when it gets old. |
 | `everyDays` | `7` | Days between research runs (1-90). |
-| `source` | `https://beeswarmsimulatorwiki.com` | Wiki base URL; pages used: `/sitemap.xml`, `/wiki/ability-tokens/`, `/wiki/items/`, `/wiki/mobs/`. |
+| `source` | `https://beeswarmsimulatorwiki.com` | Wiki base URL; pages used: `/sitemap.xml`, `/wiki/fields/` and the field pages, `/wiki/ability-tokens/`, `/wiki/items/`, `/wiki/mobs/`. |
 
 Use the **NxAI** tab to change the main switches. Status messages appear in the
 Status log under **NxAI**.
@@ -939,7 +968,7 @@ Status log under **NxAI**.
 | --- | --- |
 | `lib/nxai_model.ini` | Model data: token rules, field table, scoring, sweep settings (including self-training keys), `[research]` settings, config defaults (~4 KB, model data version 10). |
 | `lib/nxai_learned.ini` | Learned brain v2 weights (~2 KB, made by the trainer; background training updates it). |
-| `lib/nxai_core.ahk` | Init, settings, model reading, screen capture, reusable DIB screen buffer (`NxAI_ClientDib`, v1.7), bitmap locking, HSV. |
+| `lib/nxai_core.ahk` | Init, settings, model reading (field lookup falls back to the researched wiki field table), screen capture, reusable DIB screen buffer (`NxAI_ClientDib`, v1.7), bitmap locking, HSV. |
 | `lib/nxai_learn.ahk` | Loads the learned brain (auto-reloads when the file changes), runs the token classifier (8 features, squares, pairs), model info text. |
 | `lib/nxai_tokens.ahk` | Token detection (bitmap and raw-pixel `nxaiT_FindTokensMem`), cheap token prescan (`NxAI_TokenMaybeMem`, v1.7), blob shape features, raw candidate capture, learned check, dud memory, token memory, scoring, gather-loop token check. |
 | `lib/nxai_field.ahk` | Field scan (40 x 24 cells, 5 spread samples per cell), fast sweep sensor (`NxAI_SweepSenseMem`, v1.7: near band + coarse 20 x 12 grid), flower colour rules, near-player band 10 x 7 (`nearCoverage`/`nearOnField`), field report, field plan. |
@@ -947,10 +976,10 @@ Status log under **NxAI**.
 | `lib/nxai_sweep.ahk` | Whole-field sweep controller (relative edge sensor, adaptive back-off, long-axis stripes, lateral clamp, tokens, post-token recovery, adaptive cruise with `cruiseTiles`, reading reuse, fast sensor, token prescan, learned edge and cruise decisions when the sweep brain is loaded, labelled look rows in `settings\nxai_sweep.log`; v2.0.0: no table fallback, 1-tile feeler, short 1-2 tile recovery with undo, stop with a reason when the field colour or edges are not visible, token-format look rows) + the real screen/token wrapper for NxAI-Sweep. |
 | `lib/nxai_sweep_learn.ahk` | Loads the learned sweep brain (`lib\nxai_sweep_learned.ini`, schema 3, auto-reloads when the file changes), tokenizer (9 patch tokens + near + cov + trend = 12 tokens, vocabulary 47), dense look features, token embeddings and the 10-unit tanh MLP forward pass, P(edge), thresholds, model info text (v2.0.0). |
 | `lib/nxai_sweep_bgtrain.ahk` | Sweep brain background work: harvests `row` lines (token + dense format; old 8-feature rows are ignored) from `settings\nxai_sweep.log` into `settings\nxai_sweep_samples.tsv`, meta/score/gate, versions in `lib\nxai_sweep_versions`, Train Now (8 epochs), Use best (v2.0.0). |
-| `lib/nxai_research.ahk` | NxAI auto research (v2.0.0): reads the community wiki sitemap and three wiki pages, parses tokens, fields, bees, items and mobs, writes `lib/nxai_knowledge.ini`, due check and status text (`NxAI_ResearchRun`, `NxAI_ResearchDue`, `NxAI_KnowledgeRead`, `NxAI_ResearchInfoShort`). |
-| `lib/nxai_knowledge.ini` | Saved Bee Swarm knowledge (v2.0.0): `[meta]`, `[counts]`, `[tokens]`, `[fields]`, `[bees]`, `[items]`, `[mobs]`; refreshed by the hidden worker; read offline. |
+| `lib/nxai_research.ahk` | NxAI auto research (v2.0.0): reads the community wiki sitemap, Fields page, field pages, Ability Tokens, Items and Mobs pages; parses tokens, fields (color, size, flowers, bees, nectar), bees, items and mobs; writes `lib\nxai_knowledge.ini` (version 2); knowledge field lookup, due check and status text (`NxAI_ResearchRun`, `NxAI_ResearchDue`, `NxAI_KnowledgeRead`, `NxAI_KnowledgeFieldInfo`, `NxAI_KnowledgeFieldInfos`, `NxAI_ResearchInfoShort`). |
+| `lib/nxai_knowledge.ini` | Saved Bee Swarm knowledge (version 2, v2.0.0): `[meta]`, `[counts]`, `[tokens]`, `[fields]`, `[fieldinfo]`, `[bees]`, `[items]`, `[mobs]`; refreshed by the hidden worker; read offline and used by Field View, sweep plans and AI Gather. |
 | `tools/nxai_research.ahk` | Manual research run (same code as the worker); report in `settings/nxai_research.log`; exit code 0 = updated, 2 = failed. |
-| `lib/nxai_gather.ahk` | AI Gather: hive checks, field scoring and the Farm field choice, slot 1 setup, slot snapshot/restore, start/report; `NxAI_WalkReturnOn()` and `NxAI_AtHive()` for the walk-back / no-reset-at-hive path (v2.0.0). |
+| `lib/nxai_gather.ahk` | AI Gather: hive checks, field scoring and the Farm field choice (model fields, researched wiki fields and full wiki names; researched-only fields are opt-in and Auto stays on model fields), slot 1 setup, slot snapshot/restore, start/report; `NxAI_WalkReturnOn()` and `NxAI_AtHive()` for the walk-back / no-reset-at-hive path (v2.0.0). |
 | `lib/nxai_bgtrain.ahk` | Background training: worker start/stop, hidden capture, sampling, auto labels, gate, versions, Use best, UI labels. |
 | `lib/nxai_ui.ahk` | NxAI tab controls and button handlers (Farm field, AI Gather, Train in background, Train Now, Use best, Watch sweep screen, ...). |
 | `tools/nxai_train.ahk` | Offline trainer for `lib/nxai_learned.ini` (6,000 generated samples + 600 hard holdout; optional real sample file mixed in with a 3:1 train/validation split). |
@@ -1009,7 +1038,7 @@ fast-trained token brain and the NxAI-Sweep plan stay in place.
 | Field view | Yes: flower-colour read of the screen, relative near-player sensor, 17-field size table, and a closed-loop sweep that measures the real edges, sweeps the longer axis, backs off adaptively, has a token leash and post-token recovery; it stops with a reason instead of walking blind (v2.0.0 removed the table fallback). | Field Zones and profile-driven tuning; docs describe token/sprinkler overlays. |
 | Auto farm | Yes: **AI Gather** checks hive data/screen, scores all unlocked fields - or farms the field chosen in the Farm field dropdown - and starts auto farming; re-picks before each gather cycle; restores your slot 1 when AI mode ends. | Profile-driven farming with its own auto features (closed source). |
 | Settings adaptation | Yes: auto-selects NxAI-Sweep, reps, search limit/step and field start/sprinkler settings. | User-controlled tuning profiles in AI Studio (docs do not claim self-tuning). |
-| Size / cost | About 12 KB of models (4 KB model data + 2 KB token brain + 6 KB sweep brain) plus version files and small sample files, CPU only, no GPU, no internet, free. | Paid app with downloaded models; hardware needs not covered here. |
+| Size / cost | About 12 KB of models (4 KB model data + 2 KB token brain + 6 KB sweep brain) plus version files and small sample files, CPU only, no GPU, free. Auto research uses the internet by default every 7 days to refresh the knowledge file; the rest works offline with the saved file (`[research] auto=0` turns automatic research off). | Paid app with downloaded models; hardware needs not covered here. |
 
 ### What cannot be copied from Revolution Macro
 
@@ -1065,11 +1094,14 @@ techniques.
   token kinds need colour data that is not in the GPL-3.0 sources used.
 - **Auto research** (v2.0.0) depends on the community wiki
   `beeswarmsimulatorwiki.com` being reachable and keeping its page layout. It
-  saves names and categories only (no statistics, prices or strategies), the
-  macro does not use the list for token detection or scoring yet, and counts can
-  change when the wiki changes. It needs the background worker
-  (`BackgroundTrain=1`) and the internet once per research run; NxAI itself
-  still runs offline with the last saved file.
+  saves names, categories and field data (color, size, flower count, bee
+  requirement and nectar; no prices or strategies). NxAI uses the researched
+  fields for Field View, sweep plans and AI Gather; tokens, bees, items and mobs
+  are lookup data and token detection and scoring are unchanged. Counts and
+  field data can change when the wiki changes. It needs the background worker
+  (`BackgroundTrain=1`) and the internet once per research run (default every
+  7 days, `[research] auto=1`); with `auto=0` or between runs, NxAI runs offline
+  with the last saved file.
 - **Background training** depends on the screenshot grab working on your
   system. `PrintWindow` usually works for the Roblox client, but some GPUs or
   overlays can return a black or stale picture; the worker then discards the
