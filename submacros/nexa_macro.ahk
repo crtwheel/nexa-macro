@@ -46,6 +46,7 @@ You should have received a copy of the GNU General Public License along with Nex
 #Include "nxai_gather.ahk"
 #Include "nxai_bgtrain.ahk"
 #Include "nxai_sweep_bgtrain.ahk"
+#Include "nxai_research.ahk"
 #Include "nxai_ui.ahk"
 
 #Warn VarUnset, Off

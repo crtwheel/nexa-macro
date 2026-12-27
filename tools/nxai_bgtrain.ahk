@@ -29,6 +29,7 @@ lib\nxai_bgtrain.ahk; this file only loads the libraries and runs the worker loo
 #Include "nxai_tokens.ahk"
 #Include "nxai_field.ahk"
 #Include "nxai_sweep_learn.ahk"
+#Include "nxai_research.ahk"
 #Include "nxai_bgtrain.ahk"
 #Include "nxai_sweep_bgtrain.ahk"
 

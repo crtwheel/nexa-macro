@@ -28,6 +28,10 @@ download**.
   and real look rows, then keeps training itself with self-play and your log
   rows. Test accuracy on generated data: **99.3%** (TPR 98.8%, FPR 0.0%), hard
   holdout **98.5%** (simulated data, not live game accuracy).
+- A **Bee Swarm knowledge file** (`lib\nxai_knowledge.ini`, made by
+  `lib\nxai_research.ahk`, v2.0.0): the hidden worker researches the community
+  wiki by itself every 7 days and saves 41 tokens, 19 fields, 53 bees, 174
+  items and 43 mobs for offline use.
 - A **vision layer** that reads the Roblox screen with GDI+ bitmap capture and
   colour/shape analysis:
   - **Token AI** finds Honey Tokens and Treats, checks every candidate with the
@@ -102,7 +106,30 @@ full.
   `HiveConfirmed`, turns shift lock off and only converts. The old reset path stays
   for all other cases (other patterns, not at the hive, NxAI off).
 
-### 4. Offline checks (temp sandbox, no live Roblox input)
+### 4. Auto research: local Bee Swarm knowledge (`lib\nxai_research.ahk`, `lib\nxai_knowledge.ini`)
+
+- The hidden background worker refreshes a local Bee Swarm knowledge file from
+  the community wiki (`[research] source`, default
+  `https://beeswarmsimulatorwiki.com`) every `[research] everyDays` days (default
+  7) when `[research] auto=1` (default). It reads `sitemap.xml` (page list), the
+  Ability Tokens page, the Items page and the Mobs page with plain HTTPS GET
+  requests (`WinHttpRequest`, built in) and writes `lib\nxai_knowledge.ini`:
+  41 tokens (with their ability-token sections), 19 fields, 53 bees, 174 items
+  (with categories) and 43 mobs (with categories); 708 wiki pages seen. One run
+  takes about 1.2 s. Only plain page requests are sent; nothing about the user
+  or the game leaves the PC, and NxAI reads the saved file offline.
+- `tools\nxai_research.ahk` runs the same research by hand and appends the
+  report to `settings\nxai_research.log`. A failed run (no network, changed site)
+  keeps the old knowledge file and records the error; one attempt is made per
+  period.
+- `NxAI_KnowledgeRead()`, `NxAI_ResearchInfoShort()`, `NxAI_ResearchDue()` and
+  `NxAI_ResearchRun()` are in `lib\nxai_research.ahk`. The NxAI tab training
+  label shows the knowledge counts and the auto research state; the worker
+  writes `researchLastTry` and `researchResult` to `settings\nxai_bgtrain.ini`.
+- This is a knowledge list for the macro, not a chatbot: it does not yet feed
+  new token detectors or scoring rules by itself.
+
+### 5. Offline checks (temp sandbox, no live Roblox input)
 
 - Main script, hidden worker, sweep trainer and background trainer `/validate`
   returned 0.
@@ -127,6 +154,14 @@ full.
 - Hidden worker in the sandbox: started, wrote pid/state (`sweepSamples` 103,
   `sweepMastery` 1), capture attempts failed gracefully without Roblox, the stop flag
   ended it with exit code 0 and removed the pid/stop files.
+- Auto research (sandbox copy, live network): 41 tokens, 19 fields, 53 bees, 174
+  items and 43 mobs from 708 wiki pages in 1.2 s; knowledge read-back counts and
+  sample entries correct (`Bomb`, `Honey Gift`, `Blue Flower Field`, `Basic Bee`,
+  `Scooper`, `Ladybug`); `NxAI_ResearchDue` fresh = 0, old stamp = 1, bad stamp
+  uses the file date, `everyDays` clamped; a bad host failed cleanly and kept
+  the old file; the hidden worker with old knowledge refreshed it by itself
+  (`researchLastTry` and `researchResult` in the worker state; the process
+  exited when the stop flag was set).
 - Gather helpers: `NxAI_WalkReturnOn()` true for NxAI-Sweep with FieldView on or AI
   Gather on, false for other patterns / NxAI off; `NxAI_AtHive()` follows the hive
   prompt check and returns 0 without Roblox.
@@ -887,6 +922,14 @@ Sweep watch settings in `lib/nxai_model.ini`, section `[sweep]`:
 | `selfTrainSec` | `120` | Seconds between self-training rounds (clamped 30-3600). |
 | `selfRounds` | `4` | Highest number of self-play mining rounds per training run (clamped 0-8). |
 
+Research settings in `lib\nxai_model.ini`, section `[research]`:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `auto` | `1` | 1 = the hidden worker refreshes the Bee Swarm knowledge file when it gets old. |
+| `everyDays` | `7` | Days between research runs (1-90). |
+| `source` | `https://beeswarmsimulatorwiki.com` | Wiki base URL; pages used: `/sitemap.xml`, `/wiki/ability-tokens/`, `/wiki/items/`, `/wiki/mobs/`. |
+
 Use the **NxAI** tab to change the main switches. Status messages appear in the
 Status log under **NxAI**.
 
@@ -894,7 +937,7 @@ Status log under **NxAI**.
 
 | File | Purpose |
 | --- | --- |
-| `lib/nxai_model.ini` | Model data: token rules, field table, scoring, sweep settings (including self-training keys), config defaults (~4 KB, model data version 9). |
+| `lib/nxai_model.ini` | Model data: token rules, field table, scoring, sweep settings (including self-training keys), `[research]` settings, config defaults (~4 KB, model data version 10). |
 | `lib/nxai_learned.ini` | Learned brain v2 weights (~2 KB, made by the trainer; background training updates it). |
 | `lib/nxai_core.ahk` | Init, settings, model reading, screen capture, reusable DIB screen buffer (`NxAI_ClientDib`, v1.7), bitmap locking, HSV. |
 | `lib/nxai_learn.ahk` | Loads the learned brain (auto-reloads when the file changes), runs the token classifier (8 features, squares, pairs), model info text. |
@@ -904,12 +947,15 @@ Status log under **NxAI**.
 | `lib/nxai_sweep.ahk` | Whole-field sweep controller (relative edge sensor, adaptive back-off, long-axis stripes, lateral clamp, tokens, post-token recovery, adaptive cruise with `cruiseTiles`, reading reuse, fast sensor, token prescan, learned edge and cruise decisions when the sweep brain is loaded, labelled look rows in `settings\nxai_sweep.log`; v2.0.0: no table fallback, 1-tile feeler, short 1-2 tile recovery with undo, stop with a reason when the field colour or edges are not visible, token-format look rows) + the real screen/token wrapper for NxAI-Sweep. |
 | `lib/nxai_sweep_learn.ahk` | Loads the learned sweep brain (`lib\nxai_sweep_learned.ini`, schema 3, auto-reloads when the file changes), tokenizer (9 patch tokens + near + cov + trend = 12 tokens, vocabulary 47), dense look features, token embeddings and the 10-unit tanh MLP forward pass, P(edge), thresholds, model info text (v2.0.0). |
 | `lib/nxai_sweep_bgtrain.ahk` | Sweep brain background work: harvests `row` lines (token + dense format; old 8-feature rows are ignored) from `settings\nxai_sweep.log` into `settings\nxai_sweep_samples.tsv`, meta/score/gate, versions in `lib\nxai_sweep_versions`, Train Now (8 epochs), Use best (v2.0.0). |
+| `lib/nxai_research.ahk` | NxAI auto research (v2.0.0): reads the community wiki sitemap and three wiki pages, parses tokens, fields, bees, items and mobs, writes `lib/nxai_knowledge.ini`, due check and status text (`NxAI_ResearchRun`, `NxAI_ResearchDue`, `NxAI_KnowledgeRead`, `NxAI_ResearchInfoShort`). |
+| `lib/nxai_knowledge.ini` | Saved Bee Swarm knowledge (v2.0.0): `[meta]`, `[counts]`, `[tokens]`, `[fields]`, `[bees]`, `[items]`, `[mobs]`; refreshed by the hidden worker; read offline. |
+| `tools/nxai_research.ahk` | Manual research run (same code as the worker); report in `settings/nxai_research.log`; exit code 0 = updated, 2 = failed. |
 | `lib/nxai_gather.ahk` | AI Gather: hive checks, field scoring and the Farm field choice, slot 1 setup, slot snapshot/restore, start/report; `NxAI_WalkReturnOn()` and `NxAI_AtHive()` for the walk-back / no-reset-at-hive path (v2.0.0). |
 | `lib/nxai_bgtrain.ahk` | Background training: worker start/stop, hidden capture, sampling, auto labels, gate, versions, Use best, UI labels. |
 | `lib/nxai_ui.ahk` | NxAI tab controls and button handlers (Farm field, AI Gather, Train in background, Train Now, Use best, Watch sweep screen, ...). |
 | `tools/nxai_train.ahk` | Offline trainer for `lib/nxai_learned.ini` (6,000 generated samples + 600 hard holdout; optional real sample file mixed in with a 3:1 train/validation split). |
 | `tools/nxai_sweep_train.ahk` | Offline trainer for `lib\nxai_sweep_learned.ini` (schema 3 token MLP: 12 tokens + 7 dense features, embeddings, 10-unit tanh hidden layer, 592 weights; SGD backpropagation, 8 epochs; 90 normal + 28 sparse generated legs + real rows from `settings\nxai_sweep_samples.tsv` with a 3:1 train/validation split; self-play mining, mastery targets and policy tuning; v2.0.0). |
-| `tools/nxai_bgtrain.ahk` | Hidden background worker script (started by the main macro; no window, no input). |
+| `tools/nxai_bgtrain.ahk` | Hidden background worker script (started by the main macro; no window, no input); also refreshes the Bee Swarm knowledge file when it is old (v2.0.0). |
 | `lib/nxai_versions/` | Saved model versions `vNNN.ini` and `index.ini` (created by training; up to 12 versions). |
 | `lib/nxai_sweep_learned.ini` | Learned sweep brain (schema 3 `token-mlp`: `[net]` mean/std/embed/w1/b1/w2/b2, 592 weights, `[edge]` thresholds, `[meta]` mastery and scores). Shipped model is trained on generated simulation looks only. |
 | `lib/nxai_sweep_versions/` | Saved sweep brain versions `vNNN.ini` and `index.ini` (created by training; up to 12 versions; v1.8). |
@@ -1017,6 +1063,13 @@ techniques.
   self-play (and, for the synthetic real-sample check, from generated rows),
   not real game screenshots. Only Honey Tokens and Treats are detected; other
   token kinds need colour data that is not in the GPL-3.0 sources used.
+- **Auto research** (v2.0.0) depends on the community wiki
+  `beeswarmsimulatorwiki.com` being reachable and keeping its page layout. It
+  saves names and categories only (no statistics, prices or strategies), the
+  macro does not use the list for token detection or scoring yet, and counts can
+  change when the wiki changes. It needs the background worker
+  (`BackgroundTrain=1`) and the internet once per research run; NxAI itself
+  still runs offline with the last saved file.
 - **Background training** depends on the screenshot grab working on your
   system. `PrintWindow` usually works for the Roblox client, but some GPUs or
   overlays can return a black or stale picture; the worker then discards the

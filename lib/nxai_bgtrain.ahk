@@ -37,6 +37,10 @@ Every [BgIntervalSec] seconds the worker:
      "Use best" restores the version with the highest score.
 
 Real sample rows are auto-labelled, so they can be wrong. The gate protects the current model.
+
+Auto research (NxAI v2.0.0): the same worker refreshes lib\nxai_knowledge.ini from the
+community wiki every [research] everyDays days (lib\nxai_research.ahk). It runs at most
+once per period and failures are logged without stopping the worker.
 */
 
 NxAI_BgVersionsDir() => A_WorkingDir "\lib\nxai_versions"
@@ -662,7 +666,7 @@ NxAI_BgTrainNow(exePath := "", forceDeploy := 0) {
 NxAI_BgReadState() {
 	m := Map("pid", 0, "heartbeat", 0, "frames", 0, "samples", 0, "lastTrainSamples", 0, "lastResult", "", "lastVersion", ""
 		, "sweepSamples", 0, "sweepLastTrainSamples", 0, "sweepLastVersion", "", "sweepLastResult", ""
-		, "sweepLastTry", "", "sweepTries", 0, "sweepMastery", 0)
+		, "sweepLastTry", "", "sweepTries", 0, "sweepMastery", 0, "researchLastTry", "", "researchResult", "")
 	sec := NxAI_IniSection(NxAI_BgStatePath(), "state")
 	for k in ["pid", "heartbeat", "frames", "samples", "lastTrainSamples", "sweepSamples", "sweepLastTrainSamples", "sweepTries", "sweepMastery"] {
 		if sec.Has(k) && IsNumber(sec[k])
@@ -678,6 +682,10 @@ NxAI_BgReadState() {
 		m["sweepLastVersion"] := sec["sweepLastVersion"]
 	if sec.Has("sweepLastTry")
 		m["sweepLastTry"] := sec["sweepLastTry"]
+	if sec.Has("researchLastTry")
+		m["researchLastTry"] := sec["researchLastTry"]
+	if sec.Has("researchResult")
+		m["researchResult"] := sec["researchResult"]
 	return m
 }
 
@@ -811,6 +819,8 @@ NxAI_BgWorkerMain() {
 	swLastTry := state["sweepLastTry"]
 	swTries := state["sweepTries"]
 	swMastery := state["sweepMastery"]
+	researchLastTry := state["researchLastTry"]
+	researchResult := state["researchResult"]
 	if (swLastTrain > swTotal + 500)
 		swLastTrain := 0
 	if (swLastTrain < 0)
@@ -828,9 +838,23 @@ NxAI_BgWorkerMain() {
 				, "lastTrainSamples", lastTrainSamples, "lastResult", lastResult, "lastVersion", lastVersion
 				, "sweepSamples", swTotal, "sweepLastTrainSamples", swLastTrain
 				, "sweepLastVersion", swLastVersion, "sweepLastResult", swLastResult
-				, "sweepLastTry", swLastTry, "sweepTries", swTries, "sweepMastery", swMastery))
+				, "sweepLastTry", swLastTry, "sweepTries", swTries, "sweepMastery", swMastery
+				, "researchLastTry", researchLastTry, "researchResult", researchResult))
 			Sleep 2000
 			continue
+		}
+		; NxAI auto research (v2.0.0): refresh lib\nxai_knowledge.ini when the saved knowledge
+		; is older than [research] everyDays days. One attempt per period; failures are kept.
+		try {
+			rCfg := NxAI_ResearchCfg()
+			if (rCfg.auto && NxAI_ResearchDue(researchLastTry, rCfg.everyDays)) {
+				researchLastTry := A_Now
+				rr := NxAI_ResearchRun(rCfg.source)
+				researchResult := StrReplace(StrReplace(rr.report, "`r`n", " | "), "`n", " | ")
+				NxAI_Log(rr.report)
+			}
+		} catch as e {
+			researchResult := "Research error: " e.Message
 		}
 		bmp := 0
 		try bmp := NxAI_BgCapture()
@@ -883,7 +907,8 @@ NxAI_BgWorkerMain() {
 			, "lastTrainSamples", lastTrainSamples, "lastResult", lastResult, "lastVersion", lastVersion
 			, "sweepSamples", swTotal, "sweepLastTrainSamples", swLastTrain
 			, "sweepLastVersion", swLastVersion, "sweepLastResult", swLastResult
-			, "sweepLastTry", swLastTry, "sweepTries", swTries, "sweepMastery", swMastery))
+			, "sweepLastTry", swLastTry, "sweepTries", swTries, "sweepMastery", swMastery
+			, "researchLastTry", researchLastTry, "researchResult", researchResult))
 		nap := cfg.interval
 		Loop nap {
 			Sleep 1000
@@ -935,6 +960,9 @@ NxAI_BgTrainInfo() {
 		txt .= " Sweep targets: " ((swMeta["mastery"] >= 1) ? "met" : "not met (self-training)") "."
 	else if (NxSw_SelfCfg().enabled)
 		txt .= " Sweep self-training: waiting to train."
+	txt .= "`n" NxAI_ResearchInfoShort() "."
+	rCfg := NxAI_ResearchCfg()
+	txt .= " Auto research: " (rCfg.auto ? ("on (every " rCfg.everyDays " days)") : "off") "."
 	return txt
 }
 
