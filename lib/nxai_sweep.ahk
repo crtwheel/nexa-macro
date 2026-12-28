@@ -149,7 +149,27 @@ v2.1.0 active sweep
        spots (3 tiles forward, back, left, right) before it stops with "field edges not
        visible";
      - a token chase in the sweep is capped at 3.5 s (was 6 s) before the edges are measured
-       again.
+       again. (v2.2.0 replaces this single short chase with the token-to-token chain below.)
+
+v2.2.0 token-to-token priority
+------------------------------
+ 19. Tokens come first (v2.2.0):
+     - token checks run more often (model key [sweep] tokenMinMs, default now 500 ms, was
+       1000 ms); the cheap colour prescan still runs first and the full scan only when
+       token-coloured pixels are seen;
+     - a pending token starts a token-to-token chain (lib\nxai_collect.ahk,
+       NxAI_CollectTokenChain): the watch walks to the token, then at once looks for the
+       next visible token and walks to it, until no token is visible, the field leash
+       stops it, or [sweep] tokenChainMax tokens (default 6) / [sweep] tokenChainMs total
+       budget (default 9000 ms) is reached. The spot of the token just reached is ignored
+       for the next look, so a token that is still fading out is not counted twice;
+     - the chain counts its reached tokens (st.tokens, sweep log line), a token-interrupted
+       leg is not counted as a finished stripe, and the sweep goes on after one
+       re-calibration. Token interruptions no longer end the sweep after 4 runs: up to 10
+       re-calibrations are allowed per sweep (lost-field recoveries stay capped at 4);
+     - the gather loop token interrupt (submacros\nexa_macro.ahk, non-sweep patterns) also
+       uses the chain: it collects visible tokens back to back before the walk pattern
+       resumes.
 
 Pattern API:
   NxAI_SweepStart(fieldName, fwdKey, backKey, leftKey, rightKey, lenBase, step, startLoc := "") -> 1 watching, 0 off
@@ -230,13 +250,16 @@ nxS_Cfg() {
 		return cfg
 	c := {}
 	c.backoff := nxS_ModelNum("backoff", 4)
-	c.tokenMs := nxS_ModelNum("tokenMinMs", 1000)
+	c.tokenMs := nxS_ModelNum("tokenMinMs", 500)
 	c.cruise := nxS_ModelNum("cruiseTiles", 3)
+	c.chainMs := nxS_ModelNum("tokenChainMs", 9000)
+	c.chainMax := nxS_ModelNum("tokenChainMax", 6)
 	c.useModel := (nxS_ModelNum("useModel", 1) != 0) ? 1 : 0
 	c.backoff := Max(2, Min(6, Round(c.backoff)))
 	c.cruise := Max(1, Min(4, Round(c.cruise)))
-	if (c.tokenMs < 300)
-		c.tokenMs := 1000
+	c.tokenMs := Max(300, Round(c.tokenMs))
+	c.chainMs := Max(1500, Min(20000, Round(c.chainMs)))
+	c.chainMax := Max(1, Min(12, Round(c.chainMax)))
 	return cfg := c
 }
 
@@ -396,6 +419,7 @@ nxS_Move(key, tiles, moveFn) {
 
 ; Collects the token that the last probe marked as pending. Returns 1 when a token run ran.
 nxS_TakePendingToken(st, tokenFn, res) {
+	global NxAI_LastChainTokens
 	if !st.pendingToken
 		return 0
 	st.pendingToken := 0
@@ -407,7 +431,10 @@ nxS_TakePendingToken(st, tokenFn, res) {
 	}
 	if !collected
 		return 0
+	; v2.2.0: token-to-token chain. Count the tokens the chain reached in this run, not only one.
 	st.tokens += 1
+	if (IsSet(NxAI_LastChainTokens) && IsNumber(NxAI_LastChainTokens) && NxAI_LastChainTokens > 1)
+		st.tokens += Integer(NxAI_LastChainTokens) - 1
 	st.tokenAt := A_TickCount
 	res.token := 1
 	return 1
@@ -997,7 +1024,7 @@ nxS_Run(st, maxStripes, probeFn, moveFn, tokenFn) {
 	; can never walk away from the field sideways even if the sensor misses a side edge.
 	latPos := 0
 	res.span := span, res.latSpan := latSpan
-	recalCount := 0
+	recalCount := 0, lostCount := 0
 
 	loop {
 		needCal := 0, lostFlag := 0, lostHint := ""
@@ -1011,12 +1038,14 @@ nxS_Run(st, maxStripes, probeFn, moveFn, tokenFn) {
 				lostFlag := 1, lostHint := nxS_Opposite(st, latKey)
 				break
 			}
-			res.stripes += 1
 			res.tiles += r.walked
 			if (r.token) {
+				; v2.2.0: a token run interrupted this leg (also directly at the leg start), so it
+				; is not a finished stripe; the sweep goes on after the token recalibration.
 				needCal := 1
 				break
 			}
+			res.stripes += 1
 			if (res.stripes >= stripes)
 				break
 			; Side-step to the next lane within the measured lateral span.
@@ -1079,10 +1108,16 @@ nxS_Run(st, maxStripes, probeFn, moveFn, tokenFn) {
 		}
 		if (res.aborted || (!needCal && !lostFlag) || res.stripes >= stripes)
 			break
-		if (recalCount >= 4) {
-			if (lostFlag) {
+		; v2.2.0: token-to-token chains interrupt the sweep more often (up to 10
+		; re-calibrations); lost-field recoveries stay capped at 4, and a 10th
+		; interruption ends the sweep.
+		if (lostFlag) {
+			lostCount += 1
+			if (lostCount > 4) {
 				res.aborted := 1, res.reason := "lost field"
+				break
 			}
+		} else if (recalCount >= 10) {
 			break
 		}
 		recalCount += 1
@@ -1226,8 +1261,11 @@ nxS_SendMove(key, tiles) {
 
 nxS_CollectNow(st) {
 	collected := 0
-	; v2.1.0: token chase capped at 3.5 s (was 6 s) so the sweep goes on sooner.
-	try collected := NxAI_CollectTokens(3500, 0, st.field)
+	; v2.2.0: token-to-token priority. The chain walks to the next visible token right after
+	; a token is reached, until no token is visible, the field leash stops it, or the
+	; [sweep] tokenChainMax tokens / tokenChainMs budget is reached.
+	cfg := nxS_Cfg()
+	try collected := NxAI_CollectTokenChain(cfg.chainMs, 0, st.field, cfg.chainMax)
 	catch
 		collected := 0
 	st.tokenAt := A_TickCount

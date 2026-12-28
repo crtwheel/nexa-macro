@@ -737,7 +737,10 @@ NxAI_BestToken(pBitmap) {
 }
 
 ; Same as NxAI_BestToken on raw top-down 32-bit pixels (reusable DIB screen buffer or locked bitmap). v1.7.0
-NxAI_BestTokenMem(Scan0, W, H, Stride) {
+; ignore (optional, v2.2.0) = Array of {x, y} screen spots to skip for this look: the
+; token-to-token chain passes the token it just reached, so a token that is still fading
+; out does not hide the next token.
+NxAI_BestTokenMem(Scan0, W, H, Stride, ignore := "") {
 	if !IsInteger(Scan0) || (Scan0 = 0) || (W < 80) || (H < 80) || (Stride < W * 4)
 		return ""
 	mem := nxaiT_Mem()
@@ -747,11 +750,27 @@ NxAI_BestTokenMem(Scan0, W, H, Stride) {
 	toks := nxaiT_FindTokensMem(Scan0, W, H, Stride)
 	frame := Map()
 	if (toks.Length > 0) {
-		; skip screen spots where a recent token run failed (dud memory)
+		; skip screen spots where a recent token run failed (dud memory) and the spots
+		; ignored for this look (just reached tokens)
 		keep := []
-		for tk in toks
-			if !nxaiT_IsDud(tk, H)
-				keep.Push(tk)
+		igOn := (IsObject(ignore) && ignore.Length > 0) ? 1 : 0
+		igR := Max(24, H * nxaiT_ModelNum("scoring", "nearPxFrac", 0.05))
+		for tk in toks {
+			if nxaiT_IsDud(tk, H)
+				continue
+			if igOn {
+				skip := 0
+				for ig in ignore {
+					if (Abs(ig.x - tk.x) <= igR && Abs(ig.y - tk.y) <= igR) {
+						skip := 1
+						break
+					}
+				}
+				if skip
+					continue
+			}
+			keep.Push(tk)
+		}
 		toks := keep
 	}
 	if (toks.Length > 0) {

@@ -129,7 +129,7 @@ OnMessage(0x5560, nm_copyDebugLog)
 OnMessage(0x0020, nm_WM_SETCURSOR)
 
 ; set version identifier
-VersionID := "2.1.0"
+VersionID := "2.2.0"
 
 ; NxAI full-field sweep geometry for the current gather (set by nm_NxAIApplyPlan)
 NxSweepLen := 0, NxSweepStep := 0
@@ -18187,10 +18187,11 @@ nm_GoGather(){
 		Click "Up"
 		if interruptReason {
 			if (interruptReason = "NxAI Token") {
-				; Nexa NxAI: pause the walk pattern (F16), walk to the token, resume the pattern
+				; Nexa NxAI: pause the walk pattern (F16), walk to the tokens (token to token, v2.2.0),
+				; then resume the pattern
 				Send "{F16}"
 				Sleep 80
-				try NxAI_CollectTokens(12000, 0, FieldName)
+				try NxAI_CollectTokenChain(10000, 0, FieldName, 5)
 				Send "{F16}"
 				interruptReason := ""
 				continue

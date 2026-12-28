@@ -1,6 +1,6 @@
 # NxAI - Nexa Macro's Bee Swarm AI
 
-NxAI is the local AI layer of **Nexa Macro v2.1.0**. It is built only for
+NxAI is the local AI layer of **Nexa Macro v2.2.0**. It is built only for
 **Bee Swarm Simulator** on Roblox and runs inside Nexa Macro on any Windows 10/11
 computer. It needs **no GPU, no account and no extra download**. Auto research
 uses an internet connection by default every 7 days to refresh the Bee Swarm
@@ -92,6 +92,35 @@ knowledge file, NxAI runs without the internet.
   field colour stops with "no field colour in view" and returns to the start, far outside
   stops and returns to the start, chosen/auto/all-avoided picker cases, sweep-fail
   counter blocks a field after 2 in a row). Not tested in a live Bee Swarm session.
+
+## What is new in v2.2.0 (token-to-token priority)
+
+- **Tokens come first (`lib\nxai_collect.ahk`, `lib\nxai_sweep.ahk`, `lib\nxai_tokens.ahk`)**:
+  token checks run every `[sweep] tokenMinMs` (default now `500` ms, was 1000 ms). When a
+  token is seen, the sweep calls `NxAI_CollectTokenChain`: it walks to the token, then at
+  once to the next visible token, until no token is visible, the field leash stops it, or
+  `[sweep] tokenChainMax` tokens (default 6) / `tokenChainMs` total budget (default
+  9000 ms) is reached. `NxAI_BestTokenMem(..., ignore)` skips the screen spot of the token
+  just reached for the next look, so a token that is still fading out is not counted twice.
+  `NxAI_CollectTokens` keeps its old job (one chase) and wraps the shared chase helper
+  `nxC_Chase`.
+- **The sweep keeps going after tokens**: the chain counts its reached tokens (status text
+  `Collected N token(s)`, sweep log `tokens=`), and a token-interrupted leg is not counted
+  as a finished stripe. Token interruptions no longer end the sweep after 4 runs: up to
+  10 re-calibrations are allowed per sweep (lost-field recoveries stay capped at 4).
+- **Gather loop**: the token interrupt of non-sweep walk patterns (F16 pause) uses the
+  chain too (`NxAI_CollectTokenChain(10000, 0, FieldName, 5)`), so it collects visible
+  tokens back to back before the pattern resumes.
+- **Model and version**: `[sweep] tokenMinMs=500`, `tokenChainMs=9000`, `tokenChainMax=6`
+  in `lib\nxai_model.ini` (model data version 11); app version 2.2.0 (`VersionID`);
+  `patterns\NxAI-Sweep.ahk` header comment updated. No third-party code was added.
+- **Offline checks (temp sandbox, no live Roblox input)**: main script `/validate` returned
+  0; sandbox simulation 16/16 pass (real chain and single chase on a screen-space token
+  simulation: 2 tokens picked in one run, `tokenChainMax` 1 and 2, fading reached token
+  not counted twice, no token, left-field stop, dud after 8 moves; real sweep controller
+  on a tile field simulation: 4 stripes with 6 token chains and 12 counted tokens, 70
+  tiles, token legs not counted as stripes, 4 clean stripes without tokens). Not tested
+  in a live Bee Swarm session.
 
 ## What is new in v2.0.0
 
@@ -1012,14 +1041,14 @@ Status log under **NxAI**.
 
 | File | Purpose |
 | --- | --- |
-| `lib/nxai_model.ini` | Model data: token rules, field table, scoring, sweep settings (including self-training keys), `[research]` settings, config defaults (~4 KB, model data version 10). |
+| `lib/nxai_model.ini` | Model data: token rules, field table, scoring, sweep settings (including self-training keys and the v2.2.0 `tokenChainMs` / `tokenChainMax`), `[research]` settings, config defaults (~4 KB, model data version 11). |
 | `lib/nxai_learned.ini` | Learned brain v2 weights (~2 KB, made by the trainer; background training updates it). |
 | `lib/nxai_core.ahk` | Init, settings, model reading (field lookup falls back to the researched wiki field table), screen capture, reusable DIB screen buffer (`NxAI_ClientDib`, v1.7), bitmap locking, HSV. |
 | `lib/nxai_learn.ahk` | Loads the learned brain (auto-reloads when the file changes), runs the token classifier (8 features, squares, pairs), model info text. |
-| `lib/nxai_tokens.ahk` | Token detection (bitmap and raw-pixel `nxaiT_FindTokensMem`), cheap token prescan (`NxAI_TokenMaybeMem`, v1.7), blob shape features, raw candidate capture, learned check, dud memory, token memory, scoring, gather-loop token check. |
+| `lib/nxai_tokens.ahk` | Token detection (bitmap and raw-pixel `nxaiT_FindTokensMem`), cheap token prescan (`NxAI_TokenMaybeMem`, v1.7), blob shape features, raw candidate capture, learned check, dud memory, token memory, scoring, gather-loop token check; `NxAI_BestTokenMem(..., ignore)` skips just-reached token spots (v2.2.0). |
 | `lib/nxai_field.ahk` | Field scan (40 x 24 cells, 5 spread samples per cell), fast sweep sensor (`NxAI_SweepSenseMem`, v1.7: near band + coarse 20 x 12 grid), flower colour rules, near-player band 10 x 7 (`nearCoverage`/`nearOnField`), field report, field plan. |
-| `lib/nxai_collect.ahk` | Visual-servo token collection (key bursts toward the best token) with the field leash (fast sensor, DIB grab, v1.7). |
-| `lib/nxai_sweep.ahk` | Whole-field sweep controller (relative edge sensor, adaptive back-off, long-axis stripes, lateral clamp, tokens, post-token recovery, adaptive cruise with `cruiseTiles`, reading reuse, fast sensor, token prescan, learned edge and cruise decisions when the sweep brain is loaded, labelled look rows in `settings\nxai_sweep.log`; v2.0.0: no table fallback, 1-tile feeler, short 1-2 tile recovery with undo, stop with a reason when the field colour or edges are not visible, token-format look rows; v2.1.0: cruise default 3, softer calibration gates 0.06 and 40 %..125 % + 3, nearby-spot calibration retry `nxS_CalibrateNearby`, back-off covers `cruiseTiles + 1`, token chase 3.5 s) + the real screen/token wrapper for NxAI-Sweep. |
+| `lib/nxai_collect.ahk` | Visual-servo token collection (key bursts toward the best token) with the field leash (fast sensor, DIB grab, v1.7); shared chase helper `nxC_Chase`, token-to-token chain `NxAI_CollectTokenChain` (v2.2.0). |
+| `lib/nxai_sweep.ahk` | Whole-field sweep controller (relative edge sensor, adaptive back-off, long-axis stripes, lateral clamp, tokens, post-token recovery, adaptive cruise with `cruiseTiles`, reading reuse, fast sensor, token prescan, learned edge and cruise decisions when the sweep brain is loaded, labelled look rows in `settings\nxai_sweep.log`; v2.0.0: no table fallback, 1-tile feeler, short 1-2 tile recovery with undo, stop with a reason when the field colour or edges are not visible, token-format look rows; v2.1.0: cruise default 3, softer calibration gates 0.06 and 40 %..125 % + 3, nearby-spot calibration retry `nxS_CalibrateNearby`, back-off covers `cruiseTiles + 1`, token chase 3.5 s; v2.2.0: token-to-token chain via `NxAI_CollectTokenChain`, `tokenMinMs` 500, token runs count all reached tokens, token-interrupted legs are not counted as stripes, token re-calibration cap 10) + the real screen/token wrapper for NxAI-Sweep. |
 | `lib/nxai_sweep_learn.ahk` | Loads the learned sweep brain (`lib\nxai_sweep_learned.ini`, schema 3, auto-reloads when the file changes), tokenizer (9 patch tokens + near + cov + trend = 12 tokens, vocabulary 47), dense look features, token embeddings and the 10-unit tanh MLP forward pass, P(edge), thresholds, model info text (v2.0.0). |
 | `lib/nxai_sweep_bgtrain.ahk` | Sweep brain background work: harvests `row` lines (token + dense format; old 8-feature rows are ignored) from `settings\nxai_sweep.log` into `settings\nxai_sweep_samples.tsv`, meta/score/gate, versions in `lib\nxai_sweep_versions`, Train Now (8 epochs), Use best (v2.0.0). |
 | `lib/nxai_research.ahk` | NxAI auto research (v2.0.0): reads the community wiki sitemap, Fields page, field pages, Ability Tokens, Items and Mobs pages; parses tokens, fields (color, size, flowers, bees, nectar), bees, items and mobs; writes `lib\nxai_knowledge.ini` (version 2); knowledge field lookup, due check and status text (`NxAI_ResearchRun`, `NxAI_ResearchDue`, `NxAI_KnowledgeRead`, `NxAI_KnowledgeFieldInfo`, `NxAI_KnowledgeFieldInfos`, `NxAI_ResearchInfoShort`). |
