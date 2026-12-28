@@ -68,7 +68,8 @@ $leak = @($names.Keys | Where-Object { $_ -match '^NexaMacro/settings/' })
 if ($leak.Count -gt 0) { throw 'User settings leaked into the release zip.' }
 
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -LiteralPath $sha -Value ("{0}  {1}" -f $hash, (Split-Path $zip -Leaf)) -Encoding ASCII
+# LF line ending so that "sha256sum -c" works in Git Bash and on Linux/macOS.
+[System.IO.File]::WriteAllText($sha, ("{0}  {1}`n" -f $hash, (Split-Path $zip -Leaf)), [System.Text.Encoding]::ASCII)
 $size = [math]::Round((Get-Item -LiteralPath $zip).Length / 1KB, 1)
 Write-Output ("Release:   {0}" -f $zip)
 Write-Output ("Version:   {0}" -f $version)
