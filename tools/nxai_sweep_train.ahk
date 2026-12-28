@@ -1,6 +1,17 @@
 /*
 Nexa Macro - NxAI sweep brain trainer (builds lib\xai_sweep_learned.ini, schema 3)
 
+v3.0.0 web-trained field shapes
+------------------------------
+The field shapes used by the simulation are read from the researched Bee Swarm wiki
+knowledge file (lib\nxai_knowledge.ini [fieldinfo], made by lib\nxai_research.ahk): every
+usable researched field (width and height >= 2 tiles) gives its real tile dimensions
+(long axis = stripe direction, short axis = side-step direction), with a small random
+jitter of +-1.6 tiles so the brain is robust to live measurement error. Density, noise,
+bad frames, labels and self-play are still simulated (no real game screenshots). If the
+knowledge file has no usable fields, the trainer falls back to the old random shapes.
+The model [meta] records webFields, webSource, webStamp and trainedOn.
+
 This file is part of Nexa Macro. Our source code will always be open and available.
 
 Nexa Macro is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation,
@@ -74,11 +85,17 @@ No console output: the macro starts this script with RunWait / Hide.
 
 #Include "%A_ScriptDir%\..\lib"
 #Include "nxai_core.ahk"
+#Include "nxai_research.ahk"
 #Include "nxai_sweep_learn.ahk"
 
 nxSwSeed := 20261227
 nxSwWSeed := 20261227
 nxSwDbgPath := ""
+; Researched wiki field shapes for the simulation (v3.0.0): Array of {name, L, Wd, flowers}
+; plus the knowledge source and updated stamp written into the model [meta].
+nxSwWebFields := []
+nxSwWebSource := ""
+nxSwWebStamp := ""
 
 ; Optional debug trace (only when a second command-line argument gives a log path).
 nxSwDbg(msg) {
@@ -256,25 +273,80 @@ nxSwSimLeg(dens, L, Wd, startS, startLat, noise, dip, halfA, halfL, viewA, viewL
 	}
 }
 
+; Reads the researched wiki field shapes from lib\nxai_knowledge.ini [fieldinfo]. Keeps
+; fields with usable dimensions (2..60 tiles), long axis first. Returns the field count.
+nxSwLoadWebFields() {
+	global nxSwWebFields, nxSwWebSource, nxSwWebStamp
+	nxSwWebFields := [], nxSwWebSource := "", nxSwWebStamp := ""
+	try {
+		k := NxAI_KnowledgeRead()
+		if IsObject(k) {
+			nxSwWebSource := k.source
+			nxSwWebStamp := k.updated
+		}
+	} catch {
+	}
+	try {
+		for f in NxAI_KnowledgeFieldInfos(1) {
+			if !IsObject(f)
+				continue
+			w := f["w"] + 0, h := f["h"] + 0
+			if (w < 2 || h < 2 || w > 60 || h > 60)
+				continue
+			nxSwWebFields.Push({name: f["name"], L: Max(w, h), Wd: Min(w, h), flowers: f.Has("flowers") ? f["flowers"] + 0 : 0})
+		}
+	} catch {
+	}
+	return nxSwWebFields.Length
+}
+
+; Picks one researched wiki field shape (+-1.6 tiles jitter for live measurement error).
+; Returns 1 and sets L / Wd when a web field was used, else 0 (caller uses random shapes).
+nxSwWebDims(&L, &Wd) {
+	global nxSwWebFields
+	n := nxSwWebFields.Length
+	if (n <= 0)
+		return 0
+	f := nxSwWebFields[1 + Floor(nxSwRnd() * n)]
+	L := Round(f.L + nxSwR(-1.6, 1.6))
+	Wd := Round(f.Wd + nxSwR(-1.6, 1.6))
+	if (L < 8)
+		L := 8
+	else if (L > 50)
+		L := 50
+	if (Wd < 8)
+		Wd := 8
+	else if (Wd > 40)
+		Wd := 40
+	if (Wd > L) {
+		tmp := L, L := Wd, Wd := tmp
+	}
+	return 1
+}
+
 ; Generates nLegs simulated legs: [xs, ys]. mode 0 = normal field, 1 = hard field (sparse /
 ; noisy, more bad frames; hard holdout), 2 = sparse field (low flower density, like the
-; thinnest fields).
+; thinnest fields). Field dimensions come from the researched wiki fields (v3.0.0) when
+; available, else from the old random ranges.
 nxSwGenSamples(nLegs, mode := 0) {
 	xs := [], ys := []
 	Loop nLegs {
 		if (mode = 1) {
 			dens := nxSwR(0.22, 0.95)
-			L := nxSwR(10, 46), Wd := nxSwR(10, 34)
+			if !nxSwWebDims(&L, &Wd)
+				L := nxSwR(10, 46), Wd := nxSwR(10, 34)
 			nearProb := 0.25
 			noise := nxSwR(0.025, 0.060), dip := 0.06
 		} else if (mode = 2) {
 			dens := nxSwR(0.16, 0.32)
-			L := nxSwR(10, 38), Wd := nxSwR(10, 30)
+			if !nxSwWebDims(&L, &Wd)
+				L := nxSwR(10, 38), Wd := nxSwR(10, 30)
 			nearProb := 0.30
 			noise := nxSwR(0.020, 0.050), dip := 0.04
 		} else {
 			dens := nxSwR(0.45, 1.0)
-			L := nxSwR(12, 46), Wd := nxSwR(12, 34)
+			if !nxSwWebDims(&L, &Wd)
+				L := nxSwR(12, 46), Wd := nxSwR(12, 34)
 			nearProb := 0.40
 			noise := nxSwR(0.010, 0.030), dip := 0.02
 		}
@@ -877,23 +949,31 @@ nxSwMakeScenarios(count, seed) {
 		r := nxSwRnd()
 		kind := "normal"
 		if (r < 0.34) {
-			; normal field
-			dens := nxSwR(0.45, 1.0), L := nxSwR(12, 46), Wd := nxSwR(12, 34)
+			; normal field (researched wiki field shape, else random)
+			if !nxSwWebDims(&L, &Wd)
+				L := nxSwR(12, 46), Wd := nxSwR(12, 34)
+			dens := nxSwR(0.45, 1.0)
 			noise := nxSwR(0.010, 0.030), dip := 0.02, nearProb := 0.40
 		} else if (r < 0.67) {
 			; hard field (same distribution as the hard holdout rows)
 			kind := "hard"
-			dens := nxSwR(0.22, 0.95), L := nxSwR(10, 46), Wd := nxSwR(10, 34)
+			if !nxSwWebDims(&L, &Wd)
+				L := nxSwR(10, 46), Wd := nxSwR(10, 34)
+			dens := nxSwR(0.22, 0.95)
 			noise := nxSwR(0.025, 0.060), dip := 0.06, nearProb := 0.25
 		} else if (r < 0.85) {
 			; sparse field
 			kind := "sparse"
-			dens := nxSwR(0.16, 0.30), L := nxSwR(10, 36), Wd := nxSwR(10, 28)
+			if !nxSwWebDims(&L, &Wd)
+				L := nxSwR(10, 36), Wd := nxSwR(10, 28)
+			dens := nxSwR(0.16, 0.30)
 			noise := nxSwR(0.020, 0.050), dip := 0.04, nearProb := 0.30
 		} else {
 			; storm: noisy frames, many bad frames
 			kind := "storm"
-			dens := nxSwR(0.25, 1.0), L := nxSwR(10, 46), Wd := nxSwR(10, 34)
+			if !nxSwWebDims(&L, &Wd)
+				L := nxSwR(10, 46), Wd := nxSwR(10, 34)
+			dens := nxSwR(0.25, 1.0)
 			noise := nxSwR(0.035, 0.075), dip := nxSwR(0.08, 0.13), nearProb := 0.30
 		}
 		if (nxSwRnd() < 0.5)
@@ -1217,6 +1297,9 @@ if (A_Args.Length >= 2) {
 }
 nxSwDbg("run start")
 t0 := A_TickCount
+; v3.0.0 web training: field shapes from the researched wiki knowledge file (if present).
+webN := nxSwLoadWebFields()
+nxSwDbg("web fields=" webN " source=" nxSwWebSource " stamp=" nxSwWebStamp)
 ; Fixed generated training set and hard holdout (same on every attempt): normal + sparse
 ; field legs for training, hard + sparse field legs for the holdout rows. Samples are
 ; shuffled with a fixed seed so the generated test split is a mix of both field types.
@@ -1390,11 +1473,16 @@ ini .= "early=" evHold.early "`r`n"
 ini .= "episodes=" evHold.episodes "`r`n"
 ini .= "rounds=" rounds "`r`n"
 ini .= "mined=" totalMined "`r`n"
+ini .= "webFields=" webN "`r`n"
+ini .= "webSource=" nxSwWebSource "`r`n"
+ini .= "webStamp=" nxSwWebStamp "`r`n"
+ini .= "trainedOn=" (webN > 0 ? "web+simulation" : "simulation") "`r`n"
 ini .= "names=" NxSw_DenseNames() "`r`n"
+webNote := (webN > 0) ? ("Field shapes from " webN " researched wiki fields (" nxSwWebSource ", knowledge " nxSwWebStamp ") with +-1.6 tile jitter. ") : ""
 if (realTotal > 0)
-	ini .= "notes=Trained on generated field-simulation looks plus " realTotal " real sweep log rows (auto-labelled by the sweep watch: confirmed edges and clear interior looks; not hand-labelled). Tokenizer: 9 view patches + near + cov + trend = 12 tokens; 47-token vocabulary; embedding 3; hidden 10 tanh; 592 weights. Self-play: " rounds " round(s), " totalMined " mined looks, holdout episodes missed=" evHold.missed " early=" evHold.early ", mastery=" mastered ".`r`n`r`n"
+	ini .= "notes=" webNote "Trained on simulated looks plus " realTotal " real sweep log rows (auto-labelled by the sweep watch: confirmed edges and clear interior looks; not hand-labelled). Tokenizer: 9 view patches + near + cov + trend = 12 tokens; 47-token vocabulary; embedding 3; hidden 10 tanh; 592 weights. Self-play: " rounds " round(s), " totalMined " mined looks, holdout episodes missed=" evHold.missed " early=" evHold.early ", mastery=" mastered ".`r`n`r`n"
 else
-	ini .= "notes=Trained on generated field-simulation looks only. Not real game screenshots. Tokenizer: 9 view patches + near + cov + trend = 12 tokens; 47-token vocabulary; embedding 3; hidden 10 tanh; 592 weights. Self-play: " rounds " round(s), " totalMined " mined looks, holdout episodes missed=" evHold.missed " early=" evHold.early ", mastery=" mastered ".`r`n`r`n"
+	ini .= "notes=" webNote "Trained on simulated looks only. Not real game screenshots. Tokenizer: 9 view patches + near + cov + trend = 12 tokens; 47-token vocabulary; embedding 3; hidden 10 tanh; 592 weights. Self-play: " rounds " round(s), " totalMined " mined looks, holdout episodes missed=" evHold.missed " early=" evHold.early ", mastery=" mastered ".`r`n`r`n"
 
 ini .= "[net]`r`n"
 ini .= "mean=" nxSwJoin(net.mean) "`r`n"

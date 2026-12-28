@@ -171,6 +171,16 @@ v2.2.0 token-to-token priority
        uses the chain: it collects visible tokens back to back before the walk pattern
        resumes.
 
+v3.0.0 web-trained sweep brain
+-----------------------------
+ 20. The sweep brain (schema 3, same 592-weight token MLP in the watch) is now trained on
+     the real tile shapes of the fields researched from the community wiki (lib\nxai_knowledge.ini
+     [fieldinfo] -> tools\nxai_sweep_train.ahk, +-1.6 tile jitter for measurement error).
+     The watch code and the fixed-rule fallback are unchanged. The hidden worker retrains
+     the brain after each research refresh (NxSw_WebTrainDue), so new or resized game
+     fields end up in its training shapes. This is web-shaped simulation training, not
+     real game screenshots; see NXAI.md v3.0.0.
+
 Pattern API:
   NxAI_SweepStart(fieldName, fwdKey, backKey, leftKey, rightKey, lenBase, step, startLoc := "") -> 1 watching, 0 off
   NxAI_SweepRun(reps, lenBase, step)  -> 1 handled, 0 stopped by fail-safe, -1 watch not active

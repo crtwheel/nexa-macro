@@ -41,6 +41,12 @@ Real sample rows are auto-labelled, so they can be wrong. The gate protects the 
 Auto research (NxAI v2.0.0): the same worker refreshes lib\nxai_knowledge.ini from the
 community wiki every [research] everyDays days (lib\nxai_research.ahk). It runs at most
 once per period and failures are logged without stopping the worker.
+
+Web training (NxAI v3.0.0): when the researched knowledge file has usable field data and
+its updated stamp differs from the deployed sweep model webStamp (NxSw_WebTrainDue), the
+same worker retrains the sweep brain so its field shapes come from the fresh wiki data.
+A failed attempt waits 300 s before it is tried again while the current brain already
+meets its targets. The knowledge source and game update are also shown on the NxAI tab.
 */
 
 NxAI_BgVersionsDir() => A_WorkingDir "\lib\nxai_versions"
@@ -889,7 +895,12 @@ NxAI_BgWorkerMain() {
 		swMastery := (swMetaNow["hasModel"] && (swMetaNow["mastery"] + 0) >= 1) ? 1 : 0
 		swNewRows := (swTotal - swLastTrain >= cfg.trainEvery) ? 1 : 0
 		swDue := (swCfg.enabled && !swMastery && NxSw_SelfDue(swLastTry, swCfg.everySec)) ? 1 : 0
-		if (swNewRows || swDue) {
+		; v3.0.0 web training: fresh knowledge (new wiki research) retrains the sweep brain.
+		; While the current brain meets its targets, a failed attempt waits 300 s.
+		swWebDue := NxSw_WebTrainDue()
+		if (swWebDue && swMastery && !NxSw_SelfDue(swLastTry, 300))
+			swWebDue := 0
+		if (swNewRows || swDue || swWebDue) {
 			sr := NxSw_TrainNow(A_AhkPath, swTries, swCfg.rounds)
 			swTries += 1
 			swLastTry := A_Now
@@ -944,22 +955,22 @@ NxAI_BgTrainInfo() {
 	ver := NxAI_BgVersionCount()
 	alive := NxAI_BgWorkerAlive()
 	txt := "Background training: " (cfg.enabled ? (alive ? "on" : "starting") : "off")
-	txt .= ". Real screen samples: " info.total " (" info.pos " pos, " info.neg " neg)."
-	txt .= " Versions: " ver "."
-	if (st["lastVersion"] != "")
-		txt .= " Last: " st["lastVersion"] "."
+	txt .= ". Samples " info.total " (" info.pos " pos, " info.neg " neg), versions " ver (st["lastVersion"] != "" ? " (last " st["lastVersion"] ")" : "") "."
 	sw := NxSw_SampleInfo()
 	swVer := 0
 	try swVer := NxSw_VersionCount()
-	txt .= "\nSweep look rows: " sw.total " (" sw.pos " edge, " sw.neg " inside). Sweep versions: " swVer "."
-	if (st["sweepLastVersion"] != "")
-		txt .= " Last: " st["sweepLastVersion"] "."
-	txt .= " Sweep brain: " (NxSw_Ready() ? "on" : "off (rules)") "."
 	swMeta := NxSw_Meta()
+	swState := ""
 	if (swMeta["hasModel"])
-		txt .= " Sweep targets: " ((swMeta["mastery"] >= 1) ? "met" : "not met (self-training)") "."
+		swState := (swMeta["mastery"] >= 1) ? "targets met" : "self-training"
 	else if (NxSw_SelfCfg().enabled)
-		txt .= " Sweep self-training: waiting to train."
+		swState := "waiting to train"
+	txt .= "`nSweep: " (NxSw_Ready() ? "brain on" : "fixed rules") ", " sw.total " look rows (" sw.pos " edge, " sw.neg " inside), versions " swVer (st["sweepLastVersion"] != "" ? " (last " st["sweepLastVersion"] ")" : "")
+	if (swState != "")
+		txt .= ", " swState
+	if (swMeta["hasModel"] && (swMeta["webFields"] + 0) > 0)
+		txt .= ", web fields " swMeta["webFields"]
+	txt .= "."
 	txt .= "`n" NxAI_ResearchInfoShort() "."
 	rCfg := NxAI_ResearchCfg()
 	txt .= " Auto research: " (rCfg.auto ? ("on (every " rCfg.everyDays " days)") : "off") "."

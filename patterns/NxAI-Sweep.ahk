@@ -22,6 +22,8 @@
 ;     settings\xai_sweep_stop.flag; the main gather loop then stops that gather cycle and
 ;     resets for a fresh travel to the field. When the bag is full it walks back to the
 ;     hive, then resets before the next gather cycle.
+; v3.0.0: the sweep brain is trained on the real field shapes researched from the community
+; wiki (lib\nxai_knowledge.ini); the watch and its fixed-rule fallback are unchanged.
 ; If the watch is off (or the NxAI files are missing), the old open-loop sweep below runs.
 ;
 ; nxSweepLen  = planned stripe length in tiles (search limit for the edge calibration)

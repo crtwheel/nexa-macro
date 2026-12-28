@@ -10,20 +10,27 @@ Nexa Macro is distributed in the hope that it will be useful, but WITHOUT ANY WA
 
 You should have received a copy of the GNU General Public License along with Nexa Macro (see LICENSE.md). If not, see <https://www.gnu.org/licenses/>.
 
-NxAI auto research (v2.0.0)
----------------------------
+NxAI auto research (v2.0.0, knowledge v3 in Nexa Macro v3.0.0)
+----------------------------------------------------------------
 The hidden background worker looks at the public Bee Swarm Simulator community wiki
 (beeswarmsimulatorwiki.com by default, [research] source in lib\nxai_model.ini) every
 [research] everyDays days and saves what it finds in lib\nxai_knowledge.ini:
 
-  [meta]      version, source, updated (yyyy-MM-dd HH:mm), page count
+  [meta]      version, source, updated (yyyy-MM-dd HH:mm), page count, latestUpdate,
+              latestUpdateDate, latestUpdateUrl (from the Updates page, v3.0.0)
   [counts]    tokens, fields, bees, items, mobs
+  [updates]   date=update title                (newest first, from the Updates page, v3.0.0)
   [tokens]    name=ability-token section       (from the Ability Tokens page)
   [fields]    name=1                           (from the Fields page)
   [fieldinfo] name=color,w,h,flowers,bees,nectar (from each field page)
   [bees]      name=1                           (bee pages listed in the wiki sitemap)
   [items]     name=item category               (from the Items page tables)
   [mobs]      name=mob category                (from the Mobs page tables)
+
+v3.0.0 web training: the researched [fieldinfo] table (field dimensions) is also the source
+of the field shapes that tools\nxai_sweep_train.ahk uses to train the sweep brain, and the
+latest game update is shown on the NxAI tab. When a research run changes the knowledge
+file, the hidden worker retrains the sweep brain with the new web field shapes.
 
 Auto research uses the internet by default (every 7 days) unless [research] auto=0; the
 rest of NxAI works offline with the saved knowledge file. NxAI uses [fields] and
@@ -72,7 +79,8 @@ NxAI_ResearchCfg() {
 ; Reads lib\nxai_knowledge.ini. Returns an object with the lists (Maps), counts and meta.
 NxAI_KnowledgeRead() {
 	out := {exists: 0, updated: "", source: "", pages: 0
-		, tokens: Map(), fields: Map(), fieldinfo: Map(), bees: Map(), items: Map(), mobs: Map(), counts: Map()}
+		, latestUpdate: "", latestUpdateDate: "", latestUpdateUrl: ""
+		, tokens: Map(), fields: Map(), fieldinfo: Map(), bees: Map(), items: Map(), mobs: Map(), updates: Map(), counts: Map()}
 	path := NxR_KnowledgePath()
 	if !FileExist(path)
 		return out
@@ -105,6 +113,14 @@ NxAI_KnowledgeRead() {
 					out.source := val
 				else if (key = "pages")
 					out.pages := IsNumber(val) ? Integer(val + 0) : 0
+				else if (key = "latestUpdate")
+					out.latestUpdate := val
+				else if (key = "latestUpdateDate")
+					out.latestUpdateDate := val
+				else if (key = "latestUpdateUrl")
+					out.latestUpdateUrl := val
+			case "updates":
+				out.updates[key] := val
 			case "counts":
 				if IsNumber(val)
 					out.counts[key] := Integer(val + 0)
@@ -192,6 +208,17 @@ NxAI_KnowledgeFieldInfos(usableOnly := 1) {
 	return out
 }
 
+; Latest game update from the researched Updates page, for example "Beesmas 2026 soft launch
+; (2026-12-25)". Returns "" when the knowledge file has no update data (v2 file).
+NxAI_KnowledgeUpdateLabel() {
+	k := NxAI_KnowledgeRead()
+	if (!k.exists || k.latestUpdate = "")
+		return ""
+	if (k.latestUpdateDate != "")
+		return k.latestUpdate " (" k.latestUpdateDate ")"
+	return k.latestUpdate
+}
+
 ; One-line status for the NxAI tab and logs.
 NxAI_ResearchInfoShort() {
 	k := NxAI_KnowledgeRead()
@@ -199,6 +226,8 @@ NxAI_ResearchInfoShort() {
 		return "Bee Swarm knowledge: none yet"
 	Get := (name) => k.counts.Has(name) ? k.counts[name] : 0
 	s := "Bee Swarm knowledge: " Get("tokens") " tokens, " Get("fields") " fields, " Get("bees") " bees, " Get("items") " items, " Get("mobs") " mobs"
+	if (k.latestUpdate != "")
+		s .= "; game update: " k.latestUpdate (k.latestUpdateDate != "" ? " (" k.latestUpdateDate ")" : "")
 	if (k.updated != "")
 		s .= " (researched " SubStr(k.updated, 1, 10) ")"
 	return s
@@ -241,7 +270,7 @@ NxR_HttpGet(url) {
 	wr := ComObject("WinHttp.WinHttpRequest.5.1")
 	wr.SetTimeouts(5000, 5000, 10000, 20000)
 	wr.Open("GET", url, false)
-	wr.SetRequestHeader("User-Agent", "NexaMacro/2.0 NxAI research (local Bee Swarm knowledge)")
+	wr.SetRequestHeader("User-Agent", "NexaMacro/3.0 NxAI research (local Bee Swarm knowledge)")
 	wr.SetRequestHeader("Accept", "text/html,application/xml,text/plain,*/*")
 	wr.Send()
 	code := wr.Status
@@ -491,10 +520,63 @@ NxR_ParseTables(html) {
 	return list
 }
 
+; Title of one update block: the first list item (for example "Beesmas 2026 soft launch"),
+; else the first paragraph. Keeps printable ASCII only, trimmed to 60 characters.
+NxR_UpdateTitle(slice) {
+	t := ""
+	if RegExMatch(slice, "i)<li[^>]*>([\s\S]*?)(?:<ul|</li>)", &m)
+		t := NxR_HtmlText(m[1])
+	if (t = "" && RegExMatch(slice, "i)<p[^>]*>([\s\S]*?)</p>", &m))
+		t := NxR_HtmlText(m[1])
+	t := RegExReplace(t, "[^\x20-\x7E]", "")
+	t := Trim(RegExReplace(t, "\s+", " "), " -:;,.")
+	if (StrLen(t) < 3)
+		return ""
+	if (StrLen(t) > 60) {
+		t := SubStr(t, 1, 60)
+		t := RegExReplace(t, "\s+\S*$", "")
+	}
+	return Trim(t)
+}
+
+; Updates page: newest update date, title and up to 8 recent {date, title} items.
+; The page lists updates as <h3>YYYY-MM-DD</h3> blocks. Never throws.
+NxR_ParseUpdates(html) {
+	out := {latest: "", date: "", items: []}
+	try {
+		if !IsObject(html) && html = ""
+			return out
+		if !RegExMatch(html, "i)<h([23])[^>]*>\s*(20\d{2}-\d{2}-\d{2})\s*</h\1>", &m)
+			return out
+		pos := 1, seen := Map()
+		while RegExMatch(html, "i)<h([23])[^>]*>\s*(20\d{2}-\d{2}-\d{2})\s*</h\1>", &hm, pos) {
+			pos := hm.Pos + hm.Len
+			slice := SubStr(html, pos, 5000)
+			if RegExMatch(slice, "i)<h[23][^>]*>\s*20\d{2}-\d{2}-\d{2}\s*</h[23]>", &nx)
+				slice := SubStr(slice, 1, nx.Pos - 1)
+			title := NxR_UpdateTitle(slice)
+			if (title = "" || seen.Has(hm[2]))
+				continue
+			seen[hm[2]] := 1
+			out.items.Push({date: hm[2], title: title})
+			if (out.items.Length >= 8)
+				break
+		}
+		if (out.items.Length > 0) {
+			out.date := out.items[1].date
+			out.latest := out.items[1].title
+		}
+	} catch {
+	}
+	return out
+}
+
 ; Builds the knowledge INI text from the downloaded pages. fieldPages (optional) is the
 ; parsed field list from NxR_FetchFieldPages; when it is missing or too short the field
-; names from the sitemap are used (no [fieldinfo] section).
-NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages := "") {
+; names from the sitemap are used (no [fieldinfo] section). updateHtml (optional, v3.0.0)
+; is the wiki Updates page: its newest entry is saved in [meta] and the recent list in
+; [updates].
+NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages := "", updateHtml := "") {
 	sm := NxR_ParseSitemap(xml)
 	if (sm.pages < 50)
 		throw Error("sitemap has too few pages (" sm.pages ")")
@@ -533,8 +615,15 @@ NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages := "") 
 	if (mobs.Length < 10)
 		throw Error("too few mobs found (" mobs.Length ")")
 	now := FormatTime(A_Now, "yyyy-MM-dd HH:mm")
-	txt := "[meta]`r`nversion=2`r`nsource=" source "`r`nupdated=" now "`r`npages=" sm.pages "`r`n"
+	upd := NxR_ParseUpdates(updateHtml)
+	txt := "[meta]`r`nversion=3`r`nsource=" source "`r`nupdated=" now "`r`npages=" sm.pages "`r`n"
+	txt .= "latestUpdate=" upd.latest "`r`nlatestUpdateDate=" upd.date "`r`nlatestUpdateUrl=" source "/wiki/updates/`r`n"
 	txt .= "`r`n[counts]`r`ntokens=" tokens.Length "`r`nfields=" fieldNames.Length "`r`nbees=" sm.bees.Length "`r`nitems=" items.Length "`r`nmobs=" mobs.Length "`r`n"
+	if (upd.items.Length > 0) {
+		txt .= "`r`n[updates]`r`n"
+		for u in upd.items
+			txt .= u.date "=" u.title "`r`n"
+	}
 	txt .= "`r`n[tokens]`r`n"
 	for t in tokens
 		txt .= t[1] "=" t[2] "`r`n"
@@ -553,13 +642,14 @@ NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages := "") 
 	for mb in mobs
 		txt .= mb[1] "=" mb[2] "`r`n"
 	return {text: txt, updated: now, pages: sm.pages, tokens: tokens.Length
-		, fields: fieldNames.Length, bees: sm.bees.Length, items: items.Length, mobs: mobs.Length}
+		, fields: fieldNames.Length, bees: sm.bees.Length, items: items.Length, mobs: mobs.Length
+		, update: upd.latest, updateDate: upd.date}
 }
 
 ; Runs one research pass and saves lib\nxai_knowledge.ini. Never throws.
-; Returns {ok, error, report, updated, pages, tokens, fields, bees, items, mobs}.
+; Returns {ok, error, report, updated, pages, tokens, fields, bees, items, mobs, update, updateDate}.
 NxAI_ResearchRun(source := "") {
-	res := {ok: 0, error: "", report: "", updated: "", pages: 0, tokens: 0, fields: 0, bees: 0, items: 0, mobs: 0}
+	res := {ok: 0, error: "", report: "", updated: "", pages: 0, tokens: 0, fields: 0, bees: 0, items: 0, mobs: 0, update: "", updateDate: ""}
 	path := NxR_KnowledgePath()
 	tmp := path ".tmp"
 	try {
@@ -571,7 +661,12 @@ NxAI_ResearchRun(source := "") {
 		itemHtml := NxR_HttpGet(source "/wiki/items/")
 		mobHtml := NxR_HttpGet(source "/wiki/mobs/")
 		fieldPages := NxR_FetchFieldPages(source)
-		b := NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages)
+		; The Updates page is optional: a failed request keeps the rest of the research.
+		updateHtml := ""
+		try updateHtml := NxR_HttpGet(source "/wiki/updates/")
+		catch {
+		}
+		b := NxR_BuildKnowledge(source, xml, tokenHtml, itemHtml, mobHtml, fieldPages, updateHtml)
 		f := FileOpen(tmp, "w", "UTF-8")
 		if !IsObject(f)
 			throw Error("cannot write " tmp)
@@ -586,7 +681,11 @@ NxAI_ResearchRun(source := "") {
 		res.bees := b.bees
 		res.items := b.items
 		res.mobs := b.mobs
+		res.update := b.update
+		res.updateDate := b.updateDate
 		res.report := "Bee Swarm research done: " res.tokens " tokens, " res.fields " fields, " res.bees " bees, " res.items " items, " res.mobs " mobs (" res.pages " wiki pages, " res.updated ")."
+		if (res.update != "")
+			res.report .= " Game update: " res.update (res.updateDate != "" ? " (" res.updateDate ")" : "") "."
 	} catch as e {
 		res.error := e.Message
 		res.report := "Bee Swarm research failed: " e.Message

@@ -129,7 +129,7 @@ OnMessage(0x5560, nm_copyDebugLog)
 OnMessage(0x0020, nm_WM_SETCURSOR)
 
 ; set version identifier
-VersionID := "2.2.0"
+VersionID := "3.0.0"
 
 ; NxAI full-field sweep geometry for the current gather (set by nm_NxAIApplyPlan)
 NxSweepLen := 0, NxSweepStep := 0

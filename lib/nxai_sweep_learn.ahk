@@ -29,9 +29,12 @@ The sweep watch uses P(edge) for two decisions (lib\nxai_sweep.ahk):
 When lib\nxai_sweep_learned.ini is missing, is an older schema, or [sweep] useModel=0,
 the fixed rules run.
 
-Training data: generated field-simulation looks (true labels) plus real labelled look rows
-from settings\nxai_sweep.log (auto-labelled by the sweep watch: confirmed edges = 1,
-clear interior looks = 0; unsure looks are not saved). tools\nxai_sweep_train.ahk trains
+Training data (v3.0.0 web training): simulated looks on the field shapes researched from
+the community wiki (lib\nxai_knowledge.ini [fieldinfo]: real tile dimensions of the
+researched fields with +-1.6 tile jitter; density, noise, bad frames and labels stay
+simulated), plus real labelled look rows from settings\nxai_sweep.log (auto-labelled by
+the sweep watch: confirmed edges = 1, clear interior looks = 0; unsure looks are not
+saved). tools\nxai_sweep_train.ahk trains
 the network with backpropagation, plays simulated legs with the candidate brain, mines its
 own missed or early edge looks and retrains until its measured mastery targets are met
 (meta mastery=1) or the round budget ends. Versions live in lib\nxai_sweep_versions
@@ -337,6 +340,9 @@ NxSw_InfoShort() {
 	txt := "Sweep brain v3 (token MLP, " NxSw_Vocab() " vocab, " NxSw_Hidden() " hidden): hard " hard "% / test " acc "%"
 	if meta.Has("mastery")
 		txt .= ((Integer(meta["mastery"]) >= 1) ? ", targets met" : ", self-training")
+	wf := meta.Has("webFields") ? Integer(meta["webFields"]) : 0
+	if (wf > 0)
+		txt .= ", " wf " web fields"
 	if (rs > 0)
 		txt .= ", " rs " real look rows"
 	return txt
@@ -376,14 +382,18 @@ NxSw_InfoText() {
 		else
 			text .= "Targets not met yet: background training retrains by itself with new seeds.`n"
 	}
-	text .= "Samples: " ns " (generated simulation)" (rs > 0 ? " + " rs " real look rows" : "") ".`n"
+	wf := meta.Has("webFields") ? Integer(meta["webFields"]) : 0
+	if (wf > 0) {
+		text .= "Training fields: " wf " researched wiki fields" (meta.Has("webSource") && meta["webSource"] != "" ? " from " meta["webSource"] : "") (meta.Has("webStamp") && meta["webStamp"] != "" ? " (knowledge " meta["webStamp"] ")" : "") ".`n"
+	}
+	text .= "Samples: " ns " (simulated looks" (wf > 0 ? " on web field shapes" : "") ")" (rs > 0 ? " + " rs " real look rows" : "") ".`n"
 	if (rs > 0) {
 		rv := meta.Has("realValAcc") ? meta["realValAcc"] : 0
 		rn := meta.Has("realValN") ? meta["realValN"] : 0
 		text .= "Held-out real look agreement: " NxSw_Pct(rv) "% (" rn " rows).`n"
 		text .= "Real look rows are auto-labelled by the sweep watch, not hand-labelled."
 	} else {
-		text .= "Trained on generated simulation looks, not real game screenshots."
+		text .= "Trained on simulated looks, not real game screenshots; field shapes come from the web research."
 	}
 	return text
 }

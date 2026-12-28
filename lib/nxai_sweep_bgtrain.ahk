@@ -34,6 +34,11 @@ Sweep brain training works like the token brain (lib\nxai_bgtrain.ahk):
      another trainer run with a new seed every [sweep] selfTrainSec seconds. Once mastery=1
      it waits and starts again when new look rows arrive. [sweep] selfTrain=0 turns the
      automatic retries off. Mastery is a set of measured targets, not a live-game guarantee.
+  7. Web training (v3.0.0): the trainer reads field shapes from lib\nxai_knowledge.ini
+     [fieldinfo] and writes webFields / webSource / webStamp into the model [meta].
+     NxSw_WebTrainDue() is true when the knowledge file has usable fields and its updated
+     stamp differs from the deployed model webStamp, so the hidden worker retrains the
+     sweep brain after every research refresh (new game fields or sizes).
 
 Real sweep look rows are auto-labelled by the watch, so they can be wrong. The gate protects
 the current model.
@@ -252,6 +257,30 @@ NxSw_SampleInfo() {
 	return out
 }
 
+; True when the researched knowledge file has usable field data and its updated stamp
+; differs from the deployed sweep model webStamp (v3.0.0). The hidden worker then retrains
+; the sweep brain with the new web field shapes. Never throws.
+NxSw_WebTrainDue() {
+	try {
+		k := NxAI_KnowledgeRead()
+		if (!k.exists || k.updated = "")
+			return 0
+		usable := 0
+		for f in NxAI_KnowledgeFieldInfos(1) {
+			if IsObject(f) && f["w"] >= 2 && f["h"] >= 2
+				usable += 1
+		}
+		if (usable < 5)
+			return 0
+		m := NxSw_Meta(NxSw_ModelPath())
+		if !m["hasModel"]
+			return 1
+		return (Trim(m["webStamp"] "") = Trim(k.updated)) ? 0 : 1
+	} catch {
+		return 0
+	}
+}
+
 ; Model metadata from a sweep model INI (or the current one when path is empty).
 NxSw_Meta(path := "") {
 	if (path = "")
@@ -260,7 +289,8 @@ NxSw_Meta(path := "") {
 		, "acc", 0.0, "hardAcc", 0.0, "tpr", 0.0, "fpr", 0.0
 		, "cruiseMax", 0.0, "cruiseMiss", 0.0, "cruiseShare", 0.0
 		, "realValAcc", 0.0, "realValN", 0, "minProb", 0.0
-		, "mastery", 0, "missed", 0, "early", 0, "episodes", 0, "rounds", 0, "mined", 0)
+		, "mastery", 0, "missed", 0, "early", 0, "episodes", 0, "rounds", 0, "mined", 0
+		, "webFields", 0, "webSource", "", "webStamp", "", "trainedOn", "")
 	if !FileExist(path)
 		return m
 	sec := NxSw_IniSection(path, "meta")
@@ -271,9 +301,13 @@ NxSw_Meta(path := "") {
 		if sec.Has(k) && IsNumber(sec[k])
 			m[k] := sec[k] + 0
 	}
-	for k in ["version", "samples", "realSamples", "realValN", "mastery", "missed", "early", "episodes", "rounds", "mined"] {
+	for k in ["version", "samples", "realSamples", "realValN", "mastery", "missed", "early", "episodes", "rounds", "mined", "webFields"] {
 		if sec.Has(k) && IsNumber(sec[k])
 			m[k] := Integer(sec[k])
+	}
+	for k in ["webSource", "webStamp", "trainedOn"] {
+		if sec.Has(k)
+			m[k] := sec[k]
 	}
 	ese := NxSw_IniSection(path, "edge")
 	if ese.Has("minProb") && IsNumber(ese["minProb"])
@@ -527,6 +561,8 @@ NxSw_TrainNow(exePath := "", seedArg := 0, rounds := -1) {
 			txt .= ")"
 			if (cand["realSamples"] > 0)
 				txt .= ", " cand["realSamples"] " real look rows, held-out agreement " Round(cand["realValAcc"] * 100, 1) "% (" cand["realValN"] " rows)"
+			if (cand["webFields"] > 0)
+				txt .= ", field shapes from " cand["webFields"] " researched wiki fields"
 			txt .= ". Cruise safe when P(edge) <= " Format("{:.2f}", cand["cruiseMax"]) "."
 			if (cand["realSamples"] > 0)
 				txt .= " Gate: " gate[2] "."

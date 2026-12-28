@@ -1,6 +1,6 @@
 # NxAI - Nexa Macro's Bee Swarm AI
 
-NxAI is the local AI layer of **Nexa Macro v2.2.0**. It is built only for
+NxAI is the local AI layer of **Nexa Macro v3.0.0**. It is built only for
 **Bee Swarm Simulator** on Roblox and runs inside Nexa Macro on any Windows 10/11
 computer. It needs **no GPU, no account and no extra download**. Auto research
 uses an internet connection by default every 7 days to refresh the Bee Swarm
@@ -27,16 +27,20 @@ knowledge file, NxAI runs without the internet.
   3-number embedding, and the 36 embedding values plus 7 dense look features go
   through a 10-unit tanh hidden layer to one P(edge) output (592 weights).
   `tools\nxai_sweep_train.ahk` trains it with backpropagation on simulated legs
-  and real look rows, then keeps training itself with self-play and your log
-  rows. Test accuracy on generated data: **99.3%** (TPR 98.8%, FPR 0.0%), hard
-  holdout **98.5%** (simulated data, not live game accuracy).
+  shaped like the researched wiki fields (v3.0.0: 21 web fields) and real look
+  rows, then keeps training itself with self-play and your log rows. Shipped
+  model: **99.0%** test accuracy (TPR 99.4%, FPR 1.3%), **98.3%** hard holdout,
+  0 missed / 1 early of 120 self-play legs (simulated data on web field shapes,
+  not live game accuracy).
 - A **Bee Swarm knowledge file** (`lib\nxai_knowledge.ini`, made by
-  `lib\nxai_research.ahk`, v2.0.0): the hidden worker researches the community
-  wiki by itself every 7 days and saves 41 tokens, 23 fields (with color, size,
-  flower count, bee requirement and nectar from each field page), 53 bees, 174
-  items and 43 mobs. NxAI uses the researched field table for Field View, sweep
-  plans and AI Gather. Auto research uses the internet by default; the saved
-  file is read offline.
+  `lib\nxai_research.ahk`, knowledge v3 in v3.0.0): the hidden worker researches
+  the community wiki by itself every 7 days and saves 41 tokens, 23 fields (with
+  color, size, flower count, bee requirement and nectar from each field page),
+  53 bees, 174 items, 43 mobs and the latest game update (`latestUpdate`,
+  `latestUpdateDate`, recent list in `[updates]`; in December 2026: **Beesmas
+  2026 soft launch, 2026-12-25**). NxAI uses the researched field table for
+  Field View, sweep plans, AI Gather and the sweep brain's training shapes.
+  Auto research uses the internet by default; the saved file is read offline.
 - A **vision layer** that reads the Roblox screen with GDI+ bitmap capture and
   colour/shape analysis:
   - **Token AI** finds Honey Tokens and Treats, checks every candidate with the
@@ -56,6 +60,121 @@ knowledge file, NxAI runs without the internet.
   you pick in the **Farm field** dropdown (AI Gather).
 - The Windows OCR engine (Nexa Vision, `lib/OCR.ahk` by Myurius, GPL-3.0) is
   available for screen reading and the GUI offset fallback.
+
+## What is new in v3.0.0 (web-trained sweep brain, research v3, publish-ready)
+
+Nexa Macro v3.0.0 makes NxAI **train on web-researched data**, keeps that data fresh, and
+adds the tools and files a public release needs. It is still the same AutoHotkey v2 code,
+Windows only, CPU only, free and GPL-3.0; no third-party code was added.
+
+### 1. Web-trained sweep brain (`tools\nxai_sweep_train.ahk`, `lib\nxai_sweep_learn.ahk`)
+
+- The trainer now reads the researched wiki field table (`lib\nxai_knowledge.ini`
+  `[fieldinfo]`) through `nxSwLoadWebFields()`: every usable researched field (21 fields with
+  width and height 2..60 tiles; Stump and Hub have no dimensions) becomes a training field
+  shape. Long axis = stripe direction, short axis = side-step direction; `nxSwWebDims()` adds
+  +-1.6 tiles of random jitter so the brain is robust to live measurement error.
+- The shapes are used in the generated training set (`nxSwGenSamples`: 90 normal + 28 sparse
+  legs), the hard holdout (40 hard + 25 sparse legs) and every self-play scenario
+  (`nxSwMakeScenarios`). Density, noise, bad frames, labels and self-play stay simulated.
+  When no knowledge file or too few fields are present, the old random shapes are used.
+- The model `[meta]` now records `webFields`, `webSource`, `webStamp` and `trainedOn`
+  (`web+simulation` or `simulation`); `NxSw_Meta`, `NxSw_InfoShort` and `NxSw_InfoText` show
+  them. `NxSw_TrainNow` reports "field shapes from N web fields".
+- **Shipped model** (trained 2026-12-28, 16 s, generated data only): 1,553 simulated looks
+  (840 edge) on 21 web fields, 837 hard rows, test accuracy **99.04%** (TPR 99.37%, FPR
+  1.32%), hard holdout **98.33%**, hard cruise miss 0.0%, `minProb=0.37`, `cruiseMax=0.10`,
+  self-play holdout 120 legs: 0 missed, 1 early; targets met (`mastery=1`, 0 mining rounds).
+  The old v2.2.0 model scored 99.3% / 98.5% on randomly sized simulated fields; the small
+  drop comes from the more realistic, fixed wiki field shapes. These are still simulated
+  numbers, not live game accuracy. `lib\nxai_sweep_versions\v001.ini` and `index.ini` were
+  reset to the new model (score 0.7888).
+
+### 2. Research v3 and game-update tracking (`lib\nxai_research.ahk`)
+
+- Research now also fetches `/wiki/updates/` (optional: a failed request keeps the rest of
+  the research). `NxR_ParseUpdates` reads the newest `<h3>YYYY-MM-DD</h3>` blocks and their
+  first list item / paragraph as the update title; `NxR_UpdateTitle` keeps printable ASCII
+  and at most 60 characters. `NxR_BuildKnowledge` writes knowledge **version 3** with
+  `[meta] latestUpdate=`, `latestUpdateDate=`, `latestUpdateUrl=` and a `[updates]` section
+  (newest 8 dates, newest first).
+- New helpers: `NxAI_KnowledgeUpdateLabel()` ("Beesmas 2026 soft launch (2026-12-25)") and
+  `NxAI_ResearchInfoShort()` now includes the game update. The live run in the sandbox read
+  709 wiki pages and wrote `version=3`, `latestUpdate=Beesmas 2026 soft launch`,
+  `latestUpdateDate=2026-12-25`, eight `[updates]` rows, 41 tokens, 23 fields, 53 bees, 174
+  items and 43 mobs. Old version-2 files still load (the new fields are simply empty).
+- `NxAI_ResearchRun` returns `update` and `updateDate`, and its report adds
+  "Game update: <title> (<date>)."
+
+### 3. Automatic web retraining in the hidden worker (`lib\nxai_sweep_bgtrain.ahk`, `lib\nxai_bgtrain.ahk`)
+
+- `NxSw_WebTrainDue()` is true when the knowledge file has at least 5 usable fields and its
+  `updated` stamp differs from the deployed model `webStamp`. The worker's sweep block now
+  trains when `swNewRows || swDue || swWebDue`; while the current brain already meets its
+  targets, a failed web-training try waits 300 s (`NxSw_SelfDue(swLastTry, 300)`) instead of
+  repeating every loop. So every 7-day research refresh ends with a sweep brain trained on
+  the fresh field shapes, with no user action.
+- The worker state keeps `researchLastTry` / `researchResult` and now reports the web
+  training in `sweepLastResult`.
+
+### 4. NxAI tab: Research now, Train on web, AI check (`lib\nxai_ui.ahk`)
+
+- New layout: the Result box is 86 px high, the model info has two lines and the Training
+  group (`x250 y157 w245 h77`) holds the existing background switch, Train Now and Use best
+  plus a new row: **Research now** (`nm_NxAIResearch`), **Train on web**
+  (`nm_NxAITrainWeb`: research, then `NxSw_TrainNow`) and **AI check** (`nm_NxAICheck`).
+- `NxAI_SelfCheck()` returns a short health report: model data file, token brain kinds and
+  thresholds, sweep brain weight count and thresholds, mastery, web fields, knowledge counts
+  and game update, research age, tool files, settings, and a note when the knowledge file is
+  newer than the sweep brain (`NxSw_WebTrainDue`). Example: "NxAI check: 6 OK, 0 warnings."
+- The AI Gather report adds a "Wiki facts" line for the picked field (flower count, tile
+  size, nectar) from `NxAI_KnowledgeFieldInfo`, e.g. "Wiki facts: 630 flowers, 21 x 30 tile
+  field, Refreshing Nectar." for Coconut.
+- `NxAI_BgTrainInfo` was shortened to three lines (background, sweep with web fields,
+  knowledge with game update and auto research) so it fits the smaller box; the Result box
+  shows the full text after each button.
+
+### 5. Version, docs and release packaging
+
+- App version 3.0.0 (`VersionID` in `submacros\nexa_macro.ahk`), model data version 12
+  (`lib\nxai_model.ini`), knowledge file version 3, UI/pattern/header comments updated.
+- New `CHANGELOG.md` (release notes), new `docs\COMPARE.md` (dated, sourced comparison with
+  Revolution Macro and the Macro of the Year case), README and NOTICE updated.
+- New `tools\build_release.ps1`: reads `VersionID`, lists tracked + not-ignored files
+  (user `settings\*` and `.git` stay out), writes `dist\NexaMacro-v<version>.zip` with a
+  `NexaMacro/` prefix, checks that START.bat, the AutoHotkey runtimes, the main script, the
+  NxAI model files, the NxAI-Sweep pattern and the docs are inside, and writes
+  `dist\NexaMacro-v<version>.zip.sha256`. `dist/` is in `.gitignore`.
+- No public MOTY award could be verified (see `docs\COMPARE.md`); the release does not claim
+  a win.
+
+### 6. Offline checks (temp sandbox, no live Roblox input)
+
+- `/validate` returned 0 for `submacros\nexa_macro.ahk`, `tools\nxai_bgtrain.ahk`,
+  `tools\nxai_research.ahk`, `tools\nxai_sweep_train.ahk` and `tools\nxai_train.ahk`.
+- Research (live network, sandbox copy): 14/14 checks. Parser cases (latest, date, list,
+  second item, empty input), knowledge `version=3`, latest update + date, 8 update rows,
+  counts (23 fields / 41 tokens / 53+ bees), 21 usable fields, update label, info line.
+- Trainer (sandbox, refreshed knowledge): 16 s, `web fields=21`, 1,553 generated rows, 837
+  hard rows, test 99.04%, hard 98.33%, `mastery=1`, missed 0 / early 1, `webFields=21`,
+  `trainedOn=web+simulation`; model loader reads it (592 weights, `minProb=0.37`).
+- UI harness (fake Gui/Tab): 18 controls built, the three new buttons and the old buttons are
+  present, all handlers resolve, `NxAI_RefreshUI` shows "21 web fields" and the game update,
+  `nm_NxAICheck` writes the check text into the Result box.
+- `NxAI_SelfCheck`: 6 OK, 0 warnings; mentions the sweep brain (592 weights, targets met,
+  21 web fields) and the game update. AI Gather report shows the wiki facts line.
+- `NxSw_WebTrainDue`: 0 with matching stamps, 1 after the knowledge stamp changes, 0 again
+  after restore. `NxSw_TrainNow` in the sandbox: 15.7 s, saved `v002`, report has "targets
+  met" and "field shapes from 21 researched wiki fields", `webStamp` matches, due 0.
+- Hidden worker in the sandbox with an old knowledge stamp and `BackgroundTrain=1`: it ran
+  research by itself (709 pages, game update line in `researchResult`), retrained the sweep
+  brain and deployed `v003` ("field shapes from 21 researched wiki fields"), then stopped
+  cleanly on the stop flag and removed its pid/stop files.
+- Release script: zip built, required files verified, SHA256 written.
+- Real user files (`settings\nxai_config.ini`, `settings\nxai_bgtrain.ini`,
+  `lib\nxai_learned.ini`) were not changed by these checks. **Not checked live**: no real Bee
+  Swarm session or real screenshots. "Web-trained" means simulated looks on researched wiki
+  field shapes, not real game data or images.
 
 ## What is new in v2.1.0 (active sweep and AI Gather)
 

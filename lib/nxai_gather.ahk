@@ -432,6 +432,19 @@ NxAI_GatherReport(res) {
 	chosen := (res.HasProp("chosen") && res.chosen) ? 1 : 0
 	lines.Push("AI Gather: " res.field " (" (chosen ? "your chosen field" : "best field for your hive") ")")
 	lines.Push("Why: " res.whyText)
+	; v3.0.0: researched wiki facts about the picked field (flower count, size, nectar).
+	try {
+		kb := NxAI_KnowledgeFieldInfo(res.field)
+		if IsObject(kb) && (kb["flowers"] + 0) > 0 {
+			ft := "Wiki facts: " kb["flowers"] " flowers"
+			if (kb["w"] >= 2 && kb["h"] >= 2)
+				ft .= ", " kb["w"] " x " kb["h"] " tile field"
+			if (kb["nectar"] != "")
+				ft .= ", " kb["nectar"]
+			lines.Push(ft ".")
+		}
+	} catch {
+	}
 	if facts["hasRoblox"]
 		lines.Push("Hive: " facts["bees"] " bees, slot " facts["slot"] ", bag " facts["bag"] "%. At hive: " (facts["atHive"] ? "yes" : "no") ".")
 	else

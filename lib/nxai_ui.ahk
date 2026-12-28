@@ -17,8 +17,8 @@ NxAI_BuildTab(TabCtrl, GuiObj) {
 	GuiObj.SetFont("w700")
 	GuiObj.Add("GroupBox", "x5 y24 w240 h106", "NxAI - built for Bee Swarm")
 	GuiObj.Add("GroupBox", "x5 y134 w240 h100", "AI Gather - auto farm honey")
-	GuiObj.Add("GroupBox", "x250 y24 w245 h122", "NxAI Result")
-	GuiObj.Add("GroupBox", "x250 y176 w245 h58", "NxAI Training - runs in the background")
+	GuiObj.Add("GroupBox", "x250 y24 w245 h110", "NxAI Result")
+	GuiObj.Add("GroupBox", "x250 y157 w245 h77", "NxAI Training - background, web, checks")
 	GuiObj.SetFont("s9 cDefault Norm", "Tahoma")
 	GuiObj.Add("CheckBox", "x12 y40 w226 vNxAIFieldView", "See whole field + adapt pattern").OnEvent("Click", nm_NxAIToggle)
 	GuiObj.Add("CheckBox", "x12 y58 w104 vNxAICollect", "Auto-collect").OnEvent("Click", nm_NxAIToggle)
@@ -55,13 +55,16 @@ NxAI_BuildTab(TabCtrl, GuiObj) {
 	GuiObj.SetFont("s8 cDefault Norm", "Tahoma")
 	GuiObj.Add("Text", "x12 y200 w226 r2 +BackgroundTrans", "Pick a field or Auto. Your Gather slot 1 is saved and restored.")
 	; Result box and model info
-	GuiObj.Add("Edit", "x258 y42 w229 h98 ReadOnly vNxAIResult", "")
-	GuiObj.Add("Text", "x255 y150 w235 r2 +BackgroundTrans vNxAIModelInfo", "")
-	; Background training group
-	GuiObj.Add("CheckBox", "x258 y191 w96 vNxAIBgTrain", "Train in background").OnEvent("Click", nm_NxAIBgToggle)
-	GuiObj.Add("Button", "x357 y188 w60 h20 vNxAITrainButton", "Train Now").OnEvent("Click", nm_NxAITrain)
-	GuiObj.Add("Button", "x420 y188 w67 h20 vNxAIUseBestButton", "Use best").OnEvent("Click", nm_NxAIUseBest)
-	GuiObj.Add("Text", "x258 y211 w231 r2 +BackgroundTrans vNxAITrainInfo", "")
+	GuiObj.Add("Edit", "x258 y42 w229 h86 ReadOnly vNxAIResult", "")
+	GuiObj.Add("Text", "x255 y134 w235 r2 +BackgroundTrans vNxAIModelInfo", "")
+	; Training group: background training row, then web research / web training / check row
+	GuiObj.Add("CheckBox", "x258 y170 w104 vNxAIBgTrain", "Train in background").OnEvent("Click", nm_NxAIBgToggle)
+	GuiObj.Add("Button", "x364 y167 w62 h20 vNxAITrainButton", "Train Now").OnEvent("Click", nm_NxAITrain)
+	GuiObj.Add("Button", "x428 y167 w60 h20 vNxAIUseBestButton", "Use best").OnEvent("Click", nm_NxAIUseBest)
+	GuiObj.Add("Button", "x258 y190 w72 h18 vNxAIResearchButton", "Research now").OnEvent("Click", nm_NxAIResearch)
+	GuiObj.Add("Button", "x333 y190 w86 h18 vNxAITrainWebButton", "Train on web").OnEvent("Click", nm_NxAITrainWeb)
+	GuiObj.Add("Button", "x422 y190 w66 h18 vNxAICheckButton", "AI check").OnEvent("Click", nm_NxAICheck)
+	GuiObj.Add("Text", "x258 y210 w231 r2 +BackgroundTrans vNxAITrainInfo", "")
 	NxAI_RefreshUI()
 }
 
@@ -246,4 +249,154 @@ nm_NxAIUseBest(*) {
 	} catch as e {
 		NxAI_SetResult("Use best failed: " e.Message)
 	}
+}
+
+; "Research now" (v3.0.0): refreshes lib\nxai_knowledge.ini from the community wiki now
+; (fields, tokens, bees, items, mobs and the latest game update).
+nm_NxAIResearch(*) {
+	try {
+		NxAI_SetResult("Researching the Bee Swarm wiki... this takes a few seconds.")
+		r := NxAI_ResearchRun()
+		NxAI_RefreshUI()
+		txt := r["report"]
+		if (r["ok"]) {
+			txt .= "`n" NxAI_ResearchInfoShort() "."
+			txt .= "`nThe sweep brain uses the new field shapes on the next Train Now / Train on web (background training also retrains by itself)."
+		}
+		NxAI_SetResult(txt)
+		try NxAI_Log(r["report"])
+	} catch as e {
+		NxAI_SetResult("Research failed: " e.Message)
+	}
+}
+
+; "Train on web" (v3.0.0): research now, then retrain the sweep brain on the researched
+; wiki field shapes (tools\nxai_sweep_train.ahk), with the normal gate and versions.
+nm_NxAITrainWeb(*) {
+	global exe_path32
+	try {
+		NxAI_SetResult("Researching the wiki and training the sweep brain on the researched fields...")
+		rr := NxAI_ResearchRun()
+		exe := (IsSet(exe_path32) && exe_path32 != "") ? exe_path32 : A_AhkPath
+		sr := NxSw_TrainNow(exe, 0)
+		NxSw_Reload()
+		txt := rr["report"]
+		txt .= "`n`n" (sr["ok"] ? sr["report"] : "Sweep brain: " sr["report"])
+		NxAI_RefreshUI()
+		NxAI_SetResult(txt)
+		try NxAI_Log("Train on web: " (sr["ok"] ? sr["report"] : rr["report"]))
+	} catch as e {
+		NxAI_SetResult("Train on web failed: " e.Message)
+	}
+}
+
+; "AI check" (v3.0.0): quick health report for the NxAI files, models, knowledge and tools.
+nm_NxAICheck(*) {
+	try NxAI_SetResult(NxAI_SelfCheck())
+	catch as e
+		NxAI_SetResult("AI check failed: " e.Message)
+}
+
+; Health report for the NxAI tab "AI check" button. Each line starts with [OK], [WARN] or
+; [INFO]. Checks only local files and loaded models; never changes anything and never throws.
+NxAI_SelfCheck() {
+	lines := [], okN := 0, warnN := 0
+	kb := NxAI_ModelSizeKB()
+	if (kb > 0) {
+		lines.Push("[OK] Model data: lib\nxai_model.ini, " kb " KB.")
+		okN += 1
+	} else {
+		lines.Push("[WARN] Model data lib\nxai_model.ini is missing.")
+		warnN += 1
+	}
+	try {
+		tm := NxAI_LearnModels()
+	} catch {
+		tm := ""
+	}
+	if IsObject(tm) {
+		txt := "Token brain: "
+		for kind in ["honey", "treat"] {
+			if tm.Has(kind)
+				txt .= kind " ready (accept >= " Format("{:.2f}", tm[kind].minProb) "), "
+			else
+				txt .= kind " missing, "
+		}
+		lines.Push("[OK] " RTrim(txt, ", ") ".")
+		okN += 1
+	} else {
+		lines.Push("[WARN] Token brain not loaded (lib\nxai_learned.ini). Press Train Now.")
+		warnN += 1
+	}
+	try {
+		sm := NxSw_Models()
+	} catch {
+		sm := ""
+	}
+	if (IsObject(sm) && sm.Has("net") && sm.Has("__meta")) {
+		net := sm["net"], meta := sm["__meta"]
+		txt := "Sweep brain: token MLP ready, " NxSw_ParamCount() " weights, edge >= " Format("{:.2f}", net.minProb) ", cruise <= " Format("{:.2f}", net.cruiseMax)
+		if meta.Has("mastery")
+			txt .= ", targets " ((Integer(meta["mastery"]) >= 1) ? "met" : "not met")
+		wf := meta.Has("webFields") ? Integer(meta["webFields"]) : 0
+		if (wf > 0)
+			txt .= ", trained on " wf " web fields"
+		lines.Push("[OK] " txt ".")
+		okN += 1
+	} else {
+		lines.Push("[WARN] Sweep brain not loaded (lib\nxai_sweep_learned.ini); the fixed rules will run.")
+		warnN += 1
+	}
+	try {
+		k := NxAI_KnowledgeRead()
+	} catch {
+		k := {exists: 0}
+	}
+	if (IsObject(k) && k.exists) {
+		txt := "Knowledge: "
+		for kk in ["tokens", "fields", "bees", "items", "mobs"]
+			txt .= (k.counts.Has(kk) ? k.counts[kk] : 0) " " kk ", "
+		txt := RTrim(txt, ", ")
+		ul := NxAI_KnowledgeUpdateLabel()
+		if (ul != "")
+			txt .= "; game update " ul
+		if (k.updated != "")
+			txt .= "; researched " k.updated
+		lines.Push("[OK] " txt ".")
+		okN += 1
+	} else {
+		lines.Push("[WARN] Bee Swarm knowledge file missing. Press Research now.")
+		warnN += 1
+	}
+	missing := ""
+	try {
+		for p in [NxSw_TrainerPath(), NxAI_BgWorkerPath(), A_WorkingDir "\tools\nxai_research.ahk", A_WorkingDir "\tools\nxai_train.ahk"] {
+			if !FileExist(p)
+				missing .= (missing != "" ? ", " : "") p
+		}
+	} catch {
+		missing := "tool path check failed"
+	}
+	if (missing = "") {
+		lines.Push("[OK] Trainer, worker and research tools are present.")
+		okN += 1
+	} else {
+		lines.Push("[WARN] Missing tool file(s): " missing ".")
+		warnN += 1
+	}
+	try {
+		lines.Push("[OK] Settings: NxAI " (NxAI_Enabled() ? "on" : "off") ", field view " (NxAI_Get("FieldView", "1") != 0 ? "on" : "off") ", tokens " (NxAI_Get("CollectTokens", "1") != 0 ? "on" : "off") ", sweep watch " (NxAI_Get("SweepWatch", "1") != 0 ? "on" : "off") ", farm field " NxAI_GatherFieldChoice() ".")
+		okN += 1
+	} catch {
+	}
+	try {
+		if NxSw_WebTrainDue()
+			lines.Push("[INFO] The knowledge file is newer than the sweep brain: press Train on web (background training also retrains it).")
+	} catch {
+	}
+	out := ""
+	for l in lines
+		out .= (out != "" ? "`n" : "") l
+	out .= "`nNxAI check: " okN " OK, " warnN " warning" (warnN = 1 ? "" : "s") "."
+	return out
 }

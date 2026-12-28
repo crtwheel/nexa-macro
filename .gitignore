@@ -4,6 +4,9 @@
 # Settings
 settings/*
 
+# Release packages (tools/build_release.ps1)
+/dist/
+
 # Miscellaneous
 *~
 *#
